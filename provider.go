@@ -26,6 +26,9 @@ type provider interface {
 	defaultFlags() string // cờ alias khi user chưa đặt
 }
 
+// providerOrder: thứ tự hiển thị.
+var providerOrder = []string{"claude", "gpt", "agy", "muse"}
+
 var providers = map[string]provider{"gpt": gpt{}, "codex": gpt{}, "agy": agy{}, "claude": claude{}, "muse": muse{}}
 
 // home: HOME thật. Gọi lồng trong account agy (HOME=~/.agy-x) vẫn ra HOME thật.

@@ -20,6 +20,8 @@ const usage = `howl — account switcher cho claude, gpt (codex), agy, muse
   howl <provider> env <name>        in lệnh export, dùng: eval "$(howl <provider> env <name>)"
   howl <provider> alias [name]      in alias zsh gợi ý (kèm flags), dùng: eval "$(howl <provider> alias)"
   howl <provider> quota [name]      quota từng window + giờ reset (không name = mọi account)
+  howl <provider> status [--json]   JSON account + default + flags + quota (cho dashboard)
+  howl quota                        quota mọi provider
   howl <provider> default [name]    set/xem default account (chưa set = main)
   howl <provider> <name> [args...]  chạy provider với account <name>
   howl <provider> [args...]         chạy với default account (args bắt đầu bằng -)
@@ -46,6 +48,15 @@ func cli(args []string, in io.Reader, out, errw io.Writer) int {
 func dispatch(args []string, in io.Reader, out io.Writer) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		fmt.Fprintln(out, usage)
+		return nil
+	}
+	if args[0] == "quota" { // mọi provider
+		for _, name := range providerOrder {
+			fmt.Fprintf(out, "== %s\n", name)
+			if err := cmdQuota(providers[name], nil, out); err != nil {
+				fmt.Fprintf(out, "  lỗi: %v\n", err)
+			}
+		}
 		return nil
 	}
 	p, ok := providers[args[0]]
@@ -91,6 +102,8 @@ func dispatch(args []string, in io.Reader, out io.Writer) error {
 		return cmdAlias(p, args[1:], out)
 	case "quota":
 		return cmdQuota(p, args[1:], out)
+	case "status":
+		return cmdStatus(p, out)
 	case "default":
 		if len(args) > 2 {
 			return fmt.Errorf("usage: howl %s default [name]", p.name())
