@@ -281,3 +281,10 @@ func parseClaudeUsage(body []byte) (quotaResult, error) {
 	}
 	return r, nil
 }
+
+func (c claude) accountType(acct string) string {
+	if isAPI(c.dir(acct)) {
+		return "api"
+	}
+	return "subscription"
+}
