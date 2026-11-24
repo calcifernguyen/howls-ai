@@ -190,6 +190,9 @@ func cmdEnv(p provider, name string, out io.Writer) error {
 			unset = append(unset, d)
 		}
 	}
+	if len(exports) == 0 && len(unset) == 0 {
+		return nil // `export` trần sẽ in mọi biến khi eval
+	}
 	line := "export " + strings.Join(exports, " ")
 	if len(unset) > 0 {
 		line = "unset " + strings.Join(unset, " ") + "; " + line
