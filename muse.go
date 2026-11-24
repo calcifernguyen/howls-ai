@@ -76,16 +76,21 @@ func parseMuseUsage(body []byte) (quotaResult, error) {
 		Window *win   `json:"window"`
 		Weekly *win   `json:"weekly"`
 	}
+	// `muse usage --json`: {allowance, reason}; MSP usage/read: {usage}; hoặc SubscriptionUsage trần.
 	var u struct {
 		usage
-		Usage *usage `json:"usage"`
+		Usage     *usage `json:"usage"`
+		Allowance *usage `json:"allowance"`
+		Reason    string `json:"reason"`
 	}
 	if err := json.Unmarshal(body, &u); err != nil {
 		return quotaResult{}, err
 	}
 	x := u.usage
-	if u.Usage != nil {
-		x = *u.Usage
+	for _, v := range []*usage{u.Usage, u.Allowance} {
+		if v != nil {
+			x = *v
+		}
 	}
 	r := quotaResult{Plan: x.Tier}
 	if x.Weekly != nil {
@@ -101,7 +106,11 @@ func parseMuseUsage(body []byte) (quotaResult, error) {
 		}
 		r.Windows = append(r.Windows, x)
 	}
-	if len(r.Windows) == 0 {
+	switch {
+	case len(r.Windows) > 0:
+	case u.Reason != "":
+		r.Note = "không có allowance (" + u.Reason + ")"
+	default:
 		r.Note = "(chưa có số liệu usage)"
 	}
 	return r, nil

@@ -8,6 +8,7 @@ final class Store: ObservableObject {
     @Published var updated: [String: Date] = [:]
     @Published var failure: [String: String] = [:]
     @Published var loading = false
+    @Published var lastRefresh: Date?
     private var timer: Timer?
     /// lastGood: thời điểm lấy được quota gần nhất của từng "provider/account".
     private var lastGood: [String: Date] = [:]
@@ -46,6 +47,7 @@ final class Store: ObservableObject {
             }
         }
         loading = false
+        lastRefresh = Date()
     }
 
     /// keepingStale: account lỗi lần này (mạng, token...) giữ quota cũ kèm thời điểm lấy được.
