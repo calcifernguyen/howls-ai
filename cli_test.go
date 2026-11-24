@@ -183,12 +183,12 @@ func TestGptRunExecsCodexWithAccountEnv(t *testing.T) {
 	s := strings.Join(*got, " ")
 	if !strings.HasPrefix(s, bin+" codex resume --last --env-- CODEX_HOME="+filepath.Join(h, ".codex-work")+" CODEX_ACCOUNT=work ") ||
 		strings.Contains(s, "/stale") {
-		t.Errorf("exec = %s", s)
+		t.Errorf("exec = %.300s", s)
 	}
 
 	mustRun(t, "gpt", "default", "work")
 	mustRun(t, "gpt", "-c")
 	if s := strings.Join(*got, " "); !strings.Contains(s, " codex -c --env-- CODEX_HOME="+filepath.Join(h, ".codex-work")) {
-		t.Errorf("default run = %s", s)
+		t.Errorf("default run = %.300s", s)
 	}
 }

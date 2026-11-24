@@ -15,6 +15,7 @@ import (
 const usage = `howl — account switcher cho claude, gpt (codex), agy, muse
 
   howl <provider> add <name>        tạo/đồng bộ account, symlink shared item từ main
+  howl claude add-api <name>        như add, loại API account: nhập key (ẩn) + base URL, lưu overlay 0600
   howl <provider> list              liệt kê account (* = đang active)
   howl <provider> env <name>        in lệnh export, dùng: eval "$(howl <provider> env <name>)"
   howl <provider> alias [name]      in alias zsh gợi ý (kèm flags), dùng: eval "$(howl <provider> alias)"
@@ -65,6 +66,17 @@ func dispatch(args []string, in io.Reader, out io.Writer) error {
 			return fmt.Errorf("usage: howl %s add <name>", p.name())
 		}
 		return cmdAdd(p, args[1], out)
+	case "add-api":
+		a, ok := p.(interface {
+			addAPI(name string, in io.Reader, out io.Writer) error
+		})
+		if !ok || len(args) != 2 {
+			return fmt.Errorf("usage: howl claude add-api <name>")
+		}
+		if err := cmdAdd(p, args[1], out); err != nil {
+			return err
+		}
+		return a.addAPI(args[1], in, out)
 	case "list", "ls":
 		return cmdList(p, out)
 	case "env":
