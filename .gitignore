@@ -1,0 +1,5 @@
+.scratch/
+.howl/
+/howl
+app/.build/
+*.app
