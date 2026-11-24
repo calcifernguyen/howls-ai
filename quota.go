@@ -41,8 +41,15 @@ func bar(fill, used float64, color bool) string {
 	return "\x1b[" + c + "m" + full + "\x1b[90m" + empty + "\x1b[0m"
 }
 
-// renderQuota: một account dạng hcx/hcc (% đã dùng). pane.sh parse format này.
+// remainingStyle: provider in quota theo % còn lại, nhóm theo group (agy, format của hag).
+type remainingStyle interface{ remaining() }
+
+// renderQuota: text quota của một account. pane.sh parse format này.
 func renderQuota(w io.Writer, p provider, name, email string, r quotaResult, err error, color bool) {
+	if _, ok := p.(remainingStyle); ok {
+		renderRemaining(w, name, email, r, err, color)
+		return
+	}
 	plan := ""
 	if r.Plan != "" {
 		plan = " [" + r.Plan + "]"
@@ -89,4 +96,26 @@ func cmdQuota(p provider, names []string, out io.Writer) error {
 		renderQuota(out, p, n, p.email(n), r, err, color)
 	}
 	return nil
+}
+
+// renderRemaining: format hag: header, dòng group thụt 2, dòng window thụt 4 với % còn lại.
+func renderRemaining(w io.Writer, name, email string, r quotaResult, err error, color bool) {
+	head := name + " " + email
+	if color {
+		head = "\x1b[1m" + head + "\x1b[0m"
+	}
+	fmt.Fprintln(w, head)
+	if err != nil {
+		fmt.Fprintf(w, "  lỗi: %v\n", err)
+		return
+	}
+	group := ""
+	for i, win := range r.Windows {
+		if i == 0 || win.Group != group {
+			group = win.Group
+			fmt.Fprintln(w, "  "+group)
+		}
+		left := 100 - win.Used
+		fmt.Fprintf(w, "    %-7s %s %4.0f%%  reset %s\n", win.Label, bar(left, win.Used, color), left, win.ResetsAt.Local().Format("01-02 15:04"))
+	}
 }
