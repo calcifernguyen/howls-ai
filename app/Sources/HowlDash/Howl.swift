@@ -20,8 +20,18 @@ struct Account: Decodable, Identifiable {
     let email: String
     let dir: String
     let type: String
-    let quota: Quota?
+    var quota: Quota?
     let error: String?
+    /// staleSince: quota là số cũ giữ lại từ lần lấy được gần nhất (lần này lỗi). App tự gán, không có trong JSON.
+    var staleSince: Date?
+
+    enum CodingKeys: String, CodingKey { case name, email, dir, type, quota, error }
+}
+
+struct Capabilities: Decodable {
+    let add: Bool
+    let api: Bool
+    let overlay: Bool
 }
 
 struct ProviderStatus: Decodable {
@@ -29,7 +39,8 @@ struct ProviderStatus: Decodable {
     let `default`: String
     let active: String
     let flags: String
-    let accounts: [Account]
+    let capabilities: Capabilities
+    var accounts: [Account]
 }
 
 struct ConfigFile: Decodable {

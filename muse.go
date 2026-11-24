@@ -95,7 +95,11 @@ func parseMuseUsage(body []byte) (quotaResult, error) {
 		if w == nil {
 			continue
 		}
-		r.Windows = append(r.Windows, window{Label: windowLabel(w.WindowDurationMins * 60), Used: w.UsedPercent, ResetsAt: time.UnixMilli(w.ResetsAtMs)})
+		x := window{Label: windowLabel(w.WindowDurationMins * 60), Used: w.UsedPercent}
+		if w.ResetsAtMs > 0 {
+			x.ResetsAt = time.UnixMilli(w.ResetsAtMs)
+		}
+		r.Windows = append(r.Windows, x)
 	}
 	if len(r.Windows) == 0 {
 		r.Note = "(chưa có số liệu usage)"

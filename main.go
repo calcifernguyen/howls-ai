@@ -7,7 +7,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
+	"sort"
 	"strings"
 	"syscall"
 )
@@ -20,7 +22,8 @@ const usage = `howl — account switcher cho claude, gpt (codex), agy, muse
   howl <provider> env <name>        in lệnh export, dùng: eval "$(howl <provider> env <name>)"
   howl <provider> alias [name]      in alias zsh gợi ý (kèm flags), dùng: eval "$(howl <provider> alias)"
   howl <provider> quota [name]      quota từng window + giờ reset (không name = mọi account)
-  howl <provider> status [--json]   JSON account + default + flags + quota (cho dashboard)
+  howl <provider> status            JSON account + default + flags + quota + capabilities (cho dashboard)
+  howl providers                    tên các provider
   howl <provider> flags [value]     xem/đặt cờ gắn vào alias (chặn ký tự shell)
   howl <provider> config get        JSON {path, sha256, format, content} của provider config
   howl <provider> config set --sha <sha256>   ghi nội dung từ stdin (validate, backup, giữ symlink/mode)
@@ -54,6 +57,10 @@ func dispatch(args []string, in io.Reader, out io.Writer) error {
 		fmt.Fprintln(out, usage)
 		return nil
 	}
+	if args[0] == "providers" {
+		fmt.Fprintln(out, strings.Join(providerOrder, "\n"))
+		return nil
+	}
 	if args[0] == "quota" { // mọi provider
 		for _, name := range providerOrder {
 			fmt.Fprintf(out, "== %s\n", name)
@@ -82,16 +89,14 @@ func dispatch(args []string, in io.Reader, out io.Writer) error {
 		}
 		return cmdAdd(p, args[1], out)
 	case "add-api":
-		a, ok := p.(interface {
-			addAPI(name string, in io.Reader, out io.Writer) error
-		})
+		c, ok := p.(claude)
 		if !ok || len(args) != 2 {
 			return fmt.Errorf("usage: howl claude add-api <name>")
 		}
 		if err := cmdAdd(p, args[1], out); err != nil {
 			return err
 		}
-		return a.addAPI(args[1], in, out)
+		return c.addAPI(args[1], in, out)
 	case "list", "ls":
 		return cmdList(p, out)
 	case "env":
@@ -123,8 +128,11 @@ func dispatch(args []string, in io.Reader, out io.Writer) error {
 	return run(p, args[0], args[1:])
 }
 
+// nameRe: tên account đi vào output được eval (env, alias) nên chỉ cho chữ, số, _ và -.
+var nameRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]*$`)
+
 func validName(name string) bool {
-	return name != "" && !strings.ContainsAny(name, `/\. `) && !strings.HasPrefix(name, "-") && !slices.Contains(commands, name)
+	return nameRe.MatchString(name) && !slices.Contains(commands, name)
 }
 
 func cmdAdd(p provider, name string, out io.Writer) error {
@@ -161,7 +169,7 @@ func resolve(p provider, name string) error {
 	return nil
 }
 
-// isPrefix: phần tử drop kết thúc bằng "_" là tiền tố, còn lại là tên biến.
+// dropped: phần tử drop kết thúc bằng "_" là tiền tố, còn lại là tên biến.
 func dropped(p provider, key string) bool {
 	for _, d := range p.drop() {
 		if key == d || strings.HasSuffix(d, "_") && strings.HasPrefix(key, d) {
@@ -209,9 +217,20 @@ func cmdEnv(p provider, name string, out io.Writer) error {
 		exports = append(exports, fmt.Sprintf("%s=%q", k, v))
 	}
 	for _, d := range p.drop() {
-		if !set[d] && !strings.HasSuffix(d, "_") {
-			unset = append(unset, d)
+		if !strings.HasSuffix(d, "_") {
+			if !set[d] {
+				unset = append(unset, d)
+			}
+			continue
 		}
+		var inherited []string // biến theo tiền tố đang có trong shell
+		for _, kv := range os.Environ() {
+			if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, d) && !set[k] {
+				inherited = append(inherited, k)
+			}
+		}
+		sort.Strings(inherited)
+		unset = append(unset, inherited...)
 	}
 	if len(exports) == 0 && len(unset) == 0 {
 		return nil // `export` trần sẽ in mọi biến khi eval

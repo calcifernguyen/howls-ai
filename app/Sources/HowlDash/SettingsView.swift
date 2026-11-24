@@ -2,9 +2,11 @@ import AppKit
 import SwiftUI
 
 struct SettingsView: View {
+    @EnvironmentObject var store: Store
+
     var body: some View {
         TabView {
-            ForEach(Store.providers, id: \.self) { p in
+            ForEach(store.providers, id: \.self) { p in
                 ProviderSettings(provider: p).tabItem { Text(p) }
             }
         }
@@ -37,17 +39,17 @@ struct ProviderSettings: View {
                         } else {
                             Button("Đặt default") { act([provider, "default", a.name], "default = \(a.name)") }
                         }
-                        Button("Copy lệnh login") { copy(provider == "muse" ? "muse login" : "howl \(provider) \(a.name)") }
+                        Button("Chép lệnh đăng nhập") { copy(status?.capabilities.add == false ? "\(provider) login" : "howl \(provider) \(a.name)") }
                     }
                 }
-                if provider != "muse" {
+                if status?.capabilities.add == true {
                     HStack {
                         TextField("tên account mới", text: $m.newName)
                         Button("Thêm") { act([provider, "add", m.newName], "đã tạo \(m.newName); login bằng lệnh đã copy") { copy("howl \(provider) \(m.newName)"); m.newName = "" } }
                             .disabled(m.newName.isEmpty)
                     }
                 }
-                if provider == "claude" {
+                if status?.capabilities.api == true {
                     HStack {
                         TextField("API account", text: $m.apiName).frame(width: 120)
                         SecureField("API key", text: $m.apiKey)
@@ -75,7 +77,7 @@ struct ProviderSettings: View {
                     Button("Lưu") { Task { await saveConfig() } }.disabled(m.configFile == nil || m.config == m.configFile?.content)
                 }
             }
-            if provider == "claude" {
+            if status?.capabilities.overlay == true {
                 Section("Overlay theo account (secret hiện ********, giữ nguyên nếu không đổi)") {
                     Picker("Account", selection: $m.overlayAccount) {
                         ForEach(status?.accounts ?? []) { Text($0.name).tag($0.name) }
@@ -94,7 +96,7 @@ struct ProviderSettings: View {
         .task {
             m.flags = status?.flags ?? ""
             await loadConfig()
-            if provider == "claude", m.overlayAccount.isEmpty { m.overlayAccount = status?.default ?? "main" }
+            if status?.capabilities.overlay == true, m.overlayAccount.isEmpty { m.overlayAccount = status?.default ?? "main" }
         }
         .onChange(of: status?.flags) { m.flags = status?.flags ?? m.flags }
     }

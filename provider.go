@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -44,10 +45,10 @@ func home() string {
 	return h
 }
 
-// accountDir: main = root, account khác = ~/<prefix><name>.
-func accountDir(p provider, root, acct string) string {
+// accountDir: main = mainDir, account khác = ~/<prefix><name>.
+func accountDir(p provider, mainDir, acct string) string {
 	if acct == "main" {
-		return root
+		return mainDir
 	}
 	return filepath.Join(home(), p.prefix()+acct)
 }
@@ -59,8 +60,9 @@ func accounts(p provider) []string {
 	}
 	matches, _ := filepath.Glob(filepath.Join(home(), p.prefix()+"*"))
 	for _, m := range matches {
-		if p.isAccount(m) {
-			names = append(names, strings.TrimPrefix(filepath.Base(m), p.prefix()))
+		// tên lạ (dấu nháy, $...) bỏ qua: tên đi vào output được eval
+		if n := strings.TrimPrefix(filepath.Base(m), p.prefix()); validName(n) && p.isAccount(m) {
+			names = append(names, n)
 		}
 	}
 	return names
@@ -125,11 +127,19 @@ func link(src, dst string, out io.Writer) error {
 		return nil
 	}
 	if _, err := os.Lstat(dst); err == nil {
-		bak := fmt.Sprintf("%s.howl-bak-%d", dst, time.Now().Unix())
+		bak := bakName(dst)
 		if err := os.Rename(dst, bak); err != nil {
 			return err
 		}
 		fmt.Fprintf(out, "backup: %s -> %s\n", dst, bak)
 	}
 	return os.Symlink(src, dst)
+}
+
+// bakName: tên backup, không bao giờ xoá bản cũ.
+func bakName(p string) string { return fmt.Sprintf("%s.howl-bak-%d", p, time.Now().Unix()) }
+
+// keychain: mật khẩu generic password trong login keychain macOS.
+func keychain(service, account string) ([]byte, error) {
+	return exec.Command("security", "find-generic-password", "-s", service, "-a", account, "-w").Output()
 }

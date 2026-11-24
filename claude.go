@@ -86,27 +86,33 @@ func syncClaudeMem(dir string) error {
 		return nil
 	}
 	cfg["CLAUDE_MEM_CLAUDE_CONFIG_DIR"] = dir
-	out, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	return writeAtomic(p, append(out, '\n'), 0o600)
+	return writeJSON(p, cfg, 0o600, true)
 }
 
 // overlayFile: setting riêng của account, truyền cho claude qua --settings (ghi đè settings.json chung).
 func overlayFile(dir string) string { return filepath.Join(dir, "hcc-settings.json") }
 
-func readOverlay(dir string) map[string]any {
+// readOverlay: chưa có = rỗng; JSON hỏng = lỗi, không bao giờ coi là rỗng (ghi đè sẽ mất setting).
+func readOverlay(dir string) (map[string]any, error) {
 	m := map[string]any{}
-	if b, err := os.ReadFile(overlayFile(dir)); err == nil {
-		json.Unmarshal(b, &m)
+	b, err := os.ReadFile(overlayFile(dir))
+	if os.IsNotExist(err) {
+		return m, nil
 	}
-	return m
+	if err == nil {
+		err = json.Unmarshal(b, &m)
+	}
+	if err != nil || m == nil {
+		return nil, fmt.Errorf("%s hỏng, sửa tay trước: %v", overlayFile(dir), err)
+	}
+	return m, nil
 }
 
+// overlayEnv: env string trong overlay; overlay hỏng = rỗng (quota báo lỗi riêng).
 func overlayEnv(dir string) map[string]string {
 	env := map[string]string{}
-	raw, _ := readOverlay(dir)["env"].(map[string]any)
+	m, _ := readOverlay(dir)
+	raw, _ := m["env"].(map[string]any)
 	for k, v := range raw {
 		if s, ok := v.(string); ok {
 			env[k] = s
@@ -128,12 +134,16 @@ func (c claude) addAPI(acct string, in io.Reader, out io.Writer) error {
 	tty := false
 	if f, ok := in.(*os.File); ok {
 		if fi, err := f.Stat(); err == nil && fi.Mode()&os.ModeCharDevice != 0 {
-			tty = exec.Command("stty", "-echo").Run() == nil
+			stty := exec.Command("stty", "-echo")
+			stty.Stdin = f // stty đọc terminal từ stdin
+			tty = stty.Run() == nil
 		}
 	}
 	key, _ := r.ReadString('\n')
 	if tty {
-		exec.Command("stty", "echo").Run()
+		stty := exec.Command("stty", "echo")
+		stty.Stdin = in.(*os.File)
+		stty.Run()
 		fmt.Fprintln(out)
 	}
 	if key = strings.TrimSpace(key); key == "" {
@@ -144,7 +154,10 @@ func (c claude) addAPI(acct string, in io.Reader, out io.Writer) error {
 	base = strings.TrimSpace(base)
 
 	dir := c.dir(acct)
-	m := readOverlay(dir)
+	m, err := readOverlay(dir)
+	if err != nil {
+		return err
+	}
 	env, _ := m["env"].(map[string]any)
 	if env == nil {
 		env = map[string]any{}
@@ -159,11 +172,7 @@ func (c claude) addAPI(acct string, in io.Reader, out io.Writer) error {
 		env["ANTHROPIC_AUTH_TOKEN"] = key
 	}
 	m["env"] = env
-	b, err := json.MarshalIndent(m, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := writeAtomic(overlayFile(dir), append(b, '\n'), 0o600); err != nil {
+	if err := writeJSON(overlayFile(dir), m, 0o600, false); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "OK: %s (api)\n", overlayFile(dir))
@@ -209,9 +218,7 @@ func keychainService(dir string, hashed bool) string {
 // token: OAuth access token từ keychain. Không tự refresh (claude refresh khi chạy).
 func (c claude) token(acct string) (string, error) {
 	dir := c.dir(acct)
-	find := func(hashed bool) ([]byte, error) {
-		return exec.Command("security", "find-generic-password", "-s", keychainService(dir, hashed), "-a", os.Getenv("USER"), "-w").Output()
-	}
+	find := func(hashed bool) ([]byte, error) { return keychain(keychainService(dir, hashed), os.Getenv("USER")) }
 	out, err := find(acct != "main")
 	if err != nil && acct == "main" { // entry hash của main là của hcc bản cũ
 		out, err = find(true)
@@ -235,6 +242,9 @@ func (c claude) token(acct string) (string, error) {
 }
 
 func (c claude) quota(acct string) (quotaResult, error) {
+	if _, err := readOverlay(c.dir(acct)); err != nil {
+		return quotaResult{}, err
+	}
 	if isAPI(c.dir(acct)) {
 		return quotaResult{Note: "api key: không có quota OAuth"}, nil
 	}
@@ -280,13 +290,6 @@ func parseClaudeUsage(body []byte) (quotaResult, error) {
 		r.Windows = append(r.Windows, x)
 	}
 	return r, nil
-}
-
-func (c claude) accountType(acct string) string {
-	if isAPI(c.dir(acct)) {
-		return "api"
-	}
-	return "subscription"
 }
 
 func (claude) configFile() string { return filepath.Join(home(), ".claude", "settings.json") }

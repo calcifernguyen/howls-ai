@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -51,7 +50,6 @@ func (agy) homeVar() string                                  { return "HOME" }
 func (agy) drop() []string                                   { return []string{"HOME", "AGY_ACCOUNT"} }
 func (agy) defaultFlags() string                             { return "--dangerously-skip-permissions" }
 func (agy) launch(_ string, args []string) ([]string, error) { return args, nil }
-func (agy) remaining()                                       {}
 func (a agy) dir(acct string) string                         { return accountDir(a, home(), acct) }
 func (a agy) vars(acct string) []string {
 	return []string{"HOME=" + a.dir(acct), "AGY_ACCOUNT=" + acct}
@@ -118,7 +116,7 @@ func (a agy) readToken(acct string) (agyToken, error) {
 	b, err := os.ReadFile(filepath.Join(a.dir(acct), agyTokenFile))
 	if os.IsNotExist(err) && acct == "main" {
 		var out []byte
-		out, err = exec.Command("security", "find-generic-password", "-s", "gemini", "-a", "antigravity", "-w").Output()
+		out, err = keychain("gemini", "antigravity")
 		s := strings.TrimSpace(string(out))
 		if raw, ok := strings.CutPrefix(s, "go-keyring-base64:"); ok && err == nil {
 			b, err = base64.StdEncoding.DecodeString(raw)
@@ -170,7 +168,10 @@ func (agy) accessToken(t agyToken) (string, error) {
 	var r struct {
 		AccessToken string `json:"access_token"`
 	}
-	return r.AccessToken, json.Unmarshal(b, &r)
+	if err := json.Unmarshal(b, &r); err != nil || r.AccessToken == "" {
+		return "", fmt.Errorf("refresh token: không có access_token (%v)", err)
+	}
+	return r.AccessToken, nil
 }
 
 func cloudcode(method, tok string, body any) ([]byte, error) {
@@ -282,4 +283,6 @@ func parseAgyQuota(summary, models []byte) (quotaResult, error) {
 	return r, nil
 }
 
-func (agy) configFile() string { return filepath.Join(home(), ".gemini", "settings.json") }
+func (agy) configFile() string {
+	return filepath.Join(home(), ".gemini", "antigravity-cli", "settings.json")
+}

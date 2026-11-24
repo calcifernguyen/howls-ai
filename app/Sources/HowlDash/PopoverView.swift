@@ -9,7 +9,7 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    ForEach(Store.providers, id: \.self) { ProviderSection(provider: $0) }
+                    ForEach(store.providers, id: \.self) { ProviderSection(provider: $0) }
                 }
                 .padding(14)
             }
@@ -19,15 +19,15 @@ struct PopoverView: View {
                 Button {
                     Task { await store.refresh() }
                 } label: {
-                    Label(store.loading ? "Đang tải…" : "Refresh", systemImage: "arrow.clockwise")
+                    Label(store.loading ? "Đang tải…" : "Làm mới", systemImage: "arrow.clockwise")
                 }
                 .disabled(store.loading)
                 Spacer()
-                Button("Settings…") {
+                Button("Cài đặt…") {
                     NSApp.activate(ignoringOtherApps: true)
                     openSettings()
                 }
-                Button("Quit") { NSApp.terminate(nil) }
+                Button("Thoát") { NSApp.terminate(nil) }
             }
             .padding(10)
         }
@@ -68,13 +68,16 @@ struct AccountRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Text(account.name).fontWeight(isDefault ? .semibold : .regular)
-                if isDefault { Image(systemName: "star.fill").font(.caption2).foregroundStyle(.yellow).help("default account") }
+                if isDefault { Image(systemName: "star.fill").font(.caption2).foregroundStyle(.yellow).help("account mặc định") }
                 Text(account.email).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
                 if let plan = account.quota?.plan { Text(plan).font(.caption2).foregroundStyle(.secondary) }
             }
             if let err = account.error {
                 Text(err).font(.caption).foregroundStyle(.red).lineLimit(2)
+            }
+            if let t = account.staleSince {
+                Text("số cũ từ \(hourMinute.string(from: t))").font(.caption2).foregroundStyle(.orange)
             }
             if let note = account.quota?.note { Text(note).font(.caption).foregroundStyle(.secondary) }
             ForEach(account.quota?.windows ?? [], id: \.self) { WindowRow(window: $0) }

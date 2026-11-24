@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 )
@@ -38,11 +39,7 @@ func updateConfig(f func(*config)) error {
 		return err
 	}
 	f(&c)
-	b, err := json.MarshalIndent(c, "", "  ")
-	if err != nil {
-		return err
-	}
-	return writeAtomic(configFile(), append(b, '\n'), 0o600)
+	return writeJSON(configFile(), c, 0o600, false)
 }
 
 // flags: cờ alias user đã đặt (kể cả rỗng), chưa đặt thì mặc định của provider.
@@ -75,4 +72,47 @@ func writeAtomic(path string, b []byte, mode os.FileMode) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
+}
+
+// resolveLink: đường dẫn thật sau mọi symlink, kể cả symlink trỏ tới file chưa có.
+func resolveLink(path string) (string, error) {
+	for range 40 {
+		fi, err := os.Lstat(path)
+		if os.IsNotExist(err) || (err == nil && fi.Mode()&os.ModeSymlink == 0) {
+			return path, nil
+		}
+		if err != nil {
+			return "", err
+		}
+		t, err := os.Readlink(path)
+		if err != nil {
+			return "", err
+		}
+		if !filepath.IsAbs(t) {
+			t = filepath.Join(filepath.Dir(path), t)
+		}
+		path = t
+	}
+	return "", fmt.Errorf("%s: vòng symlink", path)
+}
+
+// writeResolved: ghi atomic vào file thật (symlink giữ nguyên); keepMode giữ mode hiện có, không thì ép mode.
+func writeResolved(path string, b []byte, mode os.FileMode, keepMode bool) error {
+	target, err := resolveLink(path)
+	if err != nil {
+		return err
+	}
+	if fi, err := os.Stat(target); err == nil && keepMode {
+		mode = fi.Mode().Perm()
+	}
+	return writeAtomic(target, b, mode)
+}
+
+// writeJSON: JSON thụt 2 + xuống dòng cuối.
+func writeJSON(path string, v any, mode os.FileMode, keepMode bool) error {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeResolved(path, append(b, '\n'), mode, keepMode)
 }
