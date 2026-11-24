@@ -23,6 +23,7 @@ type provider interface {
 	drop() []string                                      // env bỏ khỏi shell cha; kết thúc "_" = tiền tố
 	launch(acct string, args []string) ([]string, error) // args cho CLI, có thể thêm cờ / làm việc trước khi chạy
 	quota(acct string) (quotaResult, error)
+	configFile() string   // provider config của main, sửa được qua howl config
 	defaultFlags() string // cờ alias khi user chưa đặt
 }
 

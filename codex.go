@@ -162,3 +162,5 @@ func parseCodexUsage(body []byte) (quotaResult, error) {
 	}
 	return r, nil
 }
+
+func (gpt) configFile() string { return filepath.Join(home(), ".codex", "config.toml") }

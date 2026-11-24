@@ -21,6 +21,10 @@ const usage = `howl — account switcher cho claude, gpt (codex), agy, muse
   howl <provider> alias [name]      in alias zsh gợi ý (kèm flags), dùng: eval "$(howl <provider> alias)"
   howl <provider> quota [name]      quota từng window + giờ reset (không name = mọi account)
   howl <provider> status [--json]   JSON account + default + flags + quota (cho dashboard)
+  howl <provider> flags [value]     xem/đặt cờ gắn vào alias (chặn ký tự shell)
+  howl <provider> config get        JSON {path, sha256, format, content} của provider config
+  howl <provider> config set --sha <sha256>   ghi nội dung từ stdin (validate, backup, giữ symlink/mode)
+  howl claude overlay get|set <name>          overlay của account claude, secret bị che
   howl quota                        quota mọi provider
   howl <provider> default [name]    set/xem default account (chưa set = main)
   howl <provider> <name> [args...]  chạy provider với account <name>
@@ -102,6 +106,12 @@ func dispatch(args []string, in io.Reader, out io.Writer) error {
 		return cmdAlias(p, args[1:], out)
 	case "quota":
 		return cmdQuota(p, args[1:], out)
+	case "flags":
+		return cmdFlags(p, args[1:], out)
+	case "config":
+		return cmdConfig(p, args[1:], in, out)
+	case "overlay":
+		return cmdOverlay(p, args[1:], in, out)
 	case "status":
 		return cmdStatus(p, out)
 	case "default":

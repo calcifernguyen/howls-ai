@@ -281,3 +281,5 @@ func parseAgyQuota(summary, models []byte) (quotaResult, error) {
 	}
 	return r, nil
 }
+
+func (agy) configFile() string { return filepath.Join(home(), ".gemini", "settings.json") }
