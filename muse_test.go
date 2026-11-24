@@ -45,3 +45,14 @@ func TestMuseQuotaText(t *testing.T) {
 		t.Errorf("rỗng: %q", got)
 	}
 }
+
+func TestMuseUsageCLIShape(t *testing.T) {
+	r, err := parseMuseUsage([]byte(`{"schemaVersion":1,"allowance":null,"reason":"no_allowance","hint":null}`))
+	if err != nil || r.Note != "không có allowance (no_allowance)" || len(r.Windows) != 0 {
+		t.Errorf("r = %+v err = %v", r, err)
+	}
+	r, _ = parseMuseUsage([]byte(`{"schemaVersion":1,"allowance":{"tier":"pro","window":{"usedPercent":30,"windowDurationMins":300,"resetsAtMs":1790586000000}}}`))
+	if r.Plan != "pro" || len(r.Windows) != 1 || r.Windows[0].Used != 30 {
+		t.Errorf("allowance: %+v", r)
+	}
+}
