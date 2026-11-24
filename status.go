@@ -16,19 +16,33 @@ type accountStatus struct {
 }
 
 type providerStatus struct {
-	Provider string          `json:"provider"`
-	Default  string          `json:"default"`
-	Active   string          `json:"active"`
-	Flags    string          `json:"flags"`
-	Accounts []accountStatus `json:"accounts"`
+	Provider     string          `json:"provider"`
+	Default      string          `json:"default"`
+	Active       string          `json:"active"`
+	Flags        string          `json:"flags"`
+	Capabilities capabilities    `json:"capabilities"`
+	Accounts     []accountStatus `json:"accounts"`
 }
 
-// accountType: provider có API account (claude) tự trả loại, còn lại là subscription.
+// accountType: subscription | api (chỉ claude có API account).
 func accountType(p provider, acct string) string {
-	if t, ok := p.(interface{ accountType(string) string }); ok {
-		return t.accountType(acct)
+	if c, ok := p.(claude); ok && isAPI(c.dir(acct)) {
+		return "api"
 	}
 	return "subscription"
+}
+
+// capabilities: lệnh provider hỗ trợ, để app không phải biết riêng từng provider (ADR 0001).
+type capabilities struct {
+	Add     bool `json:"add"`
+	API     bool `json:"api"`
+	Overlay bool `json:"overlay"`
+}
+
+func capsOf(p provider) capabilities {
+	_, isClaude := p.(claude)
+	_, isMuse := p.(muse)
+	return capabilities{Add: !isMuse, API: isClaude, Overlay: isClaude}
 }
 
 // cmdStatus: JSON cho dashboard. Quota mọi account lấy song song; lỗi từng account nằm trong account đó.
@@ -38,7 +52,7 @@ func cmdStatus(p provider, out io.Writer) error {
 		return err
 	}
 	def, _ := defaultAccount(p)
-	s := providerStatus{Provider: p.name(), Default: def, Active: activeAccount(p), Flags: cfg.flags(p)}
+	s := providerStatus{Provider: p.name(), Default: def, Active: activeAccount(p), Flags: cfg.flags(p), Capabilities: capsOf(p)}
 	names := accounts(p)
 	s.Accounts = make([]accountStatus, len(names))
 	var wg sync.WaitGroup

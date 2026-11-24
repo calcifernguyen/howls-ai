@@ -12,7 +12,7 @@ struct Main {
         await store.refresh()
         await MainActor.run {
             print("headline", store.headline)
-            for p in Store.providers {
+            for p in store.providers {
                 let s = store.status[p]
                 print(p, "accounts:", s?.accounts.map(\.name) ?? [], "failure:", store.failure[p] ?? "-")
             }

@@ -41,12 +41,9 @@ func bar(fill, used float64, color bool) string {
 	return "\x1b[" + c + "m" + full + "\x1b[90m" + empty + "\x1b[0m"
 }
 
-// remainingStyle: provider in quota theo % còn lại, nhóm theo group (agy, format của hag).
-type remainingStyle interface{ remaining() }
-
 // renderQuota: text quota của một account. pane.sh parse format này.
 func renderQuota(w io.Writer, p provider, name, email string, r quotaResult, err error, color bool) {
-	if _, ok := p.(remainingStyle); ok {
+	if _, ok := p.(agy); ok { // agy: % còn lại theo group, format của hag
 		renderRemaining(w, name, email, r, err, color)
 		return
 	}

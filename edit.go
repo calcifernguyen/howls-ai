@@ -9,10 +9,8 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/BurntSushi/toml"
 )
@@ -29,8 +27,12 @@ func cmdFlags(p provider, args []string, out io.Writer) error {
 		return err
 	}
 	f := strings.TrimSpace(args[0])
-	if len(args) > 1 || unsafeFlag.MatchString(f) {
-		return fmt.Errorf("flags không hợp lệ (một chuỗi, không chứa ' \" \\ ` $ ; | & < > ( ) xuống dòng): %q", args[0])
+	bad := len(args) > 1 || unsafeFlag.MatchString(f)
+	for _, w := range strings.Fields(f) {
+		bad = bad || !strings.HasPrefix(w, "-") // từ không có - sẽ bị hiểu là tên account
+	}
+	if bad {
+		return fmt.Errorf("flags không hợp lệ (một chuỗi, mỗi từ bắt đầu bằng -, không chứa ' \" \\ ` $ ; | & < > ( ) xuống dòng): %q", args[0])
 	}
 	return updateConfig(func(c *config) {
 		if c.Flags == nil {
@@ -96,31 +98,38 @@ func cmdConfig(p provider, args []string, in io.Reader, out io.Writer) error {
 	return nil
 }
 
-// writeKeepingFile: ghi vào target thật nếu path là symlink, giữ mode, backup bản cũ .howl-bak-<unix>.
+// writeKeepingFile: backup bản cũ .howl-bak-<unix>, rồi ghi vào file thật (qua symlink), giữ mode.
 func writeKeepingFile(path string, b []byte) error {
-	target, err := filepath.EvalSymlinks(path)
-	if os.IsNotExist(err) {
-		target = path
-	} else if err != nil {
+	target, err := resolveLink(path)
+	if err != nil {
 		return err
 	}
-	mode := os.FileMode(0o644)
 	if fi, err := os.Stat(target); err == nil {
-		mode = fi.Mode().Perm()
 		old, err := os.ReadFile(target)
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(fmt.Sprintf("%s.howl-bak-%d", target, time.Now().Unix()), old, mode); err != nil {
+		if err := os.WriteFile(bakName(target), old, fi.Mode().Perm()); err != nil {
 			return err
 		}
 	}
-	return writeAtomic(target, b, mode)
+	return writeResolved(target, b, 0o644, true)
 }
 
 const secretMask = "********"
 
-var secretKey = regexp.MustCompile(`(?i)KEY|TOKEN|SECRET`)
+// secretKey: tên key có thể chứa secret (ANTHROPIC_API_KEY, AUTH_TOKEN, CUSTOM_HEADERS, apiKeyHelper...).
+// MAX_OUTPUT_TOKENS không khớp vì kết thúc bằng TOKENS.
+var secretKey = regexp.MustCompile(`(?i)(KEY|_TOKEN|SECRET|PASSWORD|HEADERS|HELPER)$`)
+
+// maskSecrets / unmask: áp lên key cấp trên và trong env.
+func secretMaps(m map[string]any) []map[string]any {
+	maps := []map[string]any{m}
+	if env, ok := m["env"].(map[string]any); ok {
+		maps = append(maps, env)
+	}
+	return maps
+}
 
 // cmdOverlay: overlay claude; get che secret, set với giá trị che thì giữ secret cũ.
 func cmdOverlay(p provider, args []string, in io.Reader, out io.Writer) error {
@@ -131,17 +140,20 @@ func cmdOverlay(p provider, args []string, in io.Reader, out io.Writer) error {
 		return err
 	}
 	dir := p.dir(args[1])
-	cur := readOverlay(dir)
-	curEnv, _ := cur["env"].(map[string]any)
+	cur, err := readOverlay(dir)
+	if err != nil {
+		return err
+	}
 	if args[0] == "get" {
-		if curEnv != nil {
-			for k := range curEnv {
-				if secretKey.MatchString(k) {
-					curEnv[k] = secretMask
+		masked, _ := readOverlay(dir)
+		for _, mm := range secretMaps(masked) {
+			for k, v := range mm {
+				if _, isStr := v.(string); isStr && secretKey.MatchString(k) {
+					mm[k] = secretMask
 				}
 			}
 		}
-		b, err := json.MarshalIndent(cur, "", "  ")
+		b, err := json.MarshalIndent(masked, "", "  ")
 		if err == nil {
 			fmt.Fprintf(out, "%s\n", b)
 		}
@@ -151,20 +163,18 @@ func cmdOverlay(p provider, args []string, in io.Reader, out io.Writer) error {
 	if err := json.NewDecoder(in).Decode(&m); err != nil || m == nil {
 		return fmt.Errorf("overlay phải là JSON object: %v", err)
 	}
-	if env, ok := m["env"].(map[string]any); ok {
-		for k, v := range env {
-			if v == secretMask {
-				if old, ok := curEnv[k]; ok {
-					env[k] = old
-				} else {
-					delete(env, k)
-				}
+	olds := secretMaps(cur)
+	for i, mm := range secretMaps(m) {
+		for k, v := range mm {
+			if v != secretMask {
+				continue
+			}
+			if i < len(olds) && olds[i][k] != nil {
+				mm[k] = olds[i][k] // giá trị che = giữ secret cũ
+			} else {
+				delete(mm, k)
 			}
 		}
 	}
-	b, err := json.MarshalIndent(m, "", "  ")
-	if err != nil {
-		return err
-	}
-	return writeAtomic(overlayFile(dir), append(b, '\n'), 0o600)
+	return writeJSON(overlayFile(dir), m, 0o600, false)
 }
