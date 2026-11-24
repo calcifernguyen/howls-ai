@@ -102,3 +102,5 @@ func parseMuseUsage(body []byte) (quotaResult, error) {
 	}
 	return r, nil
 }
+
+func (muse) configFile() string { return filepath.Join(home(), ".config", "muse", "settings.json") }

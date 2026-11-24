@@ -288,3 +288,5 @@ func (c claude) accountType(acct string) string {
 	}
 	return "subscription"
 }
+
+func (claude) configFile() string { return filepath.Join(home(), ".claude", "settings.json") }
