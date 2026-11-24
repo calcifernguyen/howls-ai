@@ -95,16 +95,32 @@ struct ProviderCard: View {
                 if store.failure[provider] != nil, let t = store.updated[provider] {
                     Text("số cũ từ \(hourMinute.string(from: t))").font(.system(size: 11)).foregroundStyle(Theme.warn)
                 }
+                if store.status[provider]?.capabilities.add == true, store.addingProvider != provider {
+                    Button {
+                        store.startAdding(provider)
+                    } label: {
+                        Label("Thêm", systemImage: "plus").font(.system(size: 11, weight: .medium))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.accent(provider))
+                }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
+            if store.addingProvider == provider {
+                AddAccountForm(provider: provider).padding(.horizontal, 14).padding(.bottom, 12)
+            }
+            if let n = store.notice[provider] {
+                NoticeLine(text: n.text, isError: n.isError) { store.notice[provider] = nil }
+                    .padding(.horizontal, 14).padding(.bottom, 10)
+            }
             if let err = store.failure[provider] {
                 ErrorLine(text: err).padding(.horizontal, 14).padding(.bottom, 10)
             }
             if let s = store.status[provider] {
                 ForEach(Array(s.accounts.enumerated()), id: \.element.id) { i, a in
                     Divider().overlay(Theme.border)
-                    AccountRow(account: a, isDefault: a.name == s.default, accent: Theme.accent(provider))
+                    AccountRow(provider: provider, account: a, isDefault: a.name == s.default, accent: Theme.accent(provider))
                 }
             } else if store.failure[provider] == nil {
                 ProgressView().controlSize(.small).padding(14)
@@ -116,7 +132,9 @@ struct ProviderCard: View {
 }
 
 struct AccountRow: View {
+    let provider: String
     let account: Account
+    @EnvironmentObject var store: Store
     let isDefault: Bool
     let accent: Color
 
@@ -128,6 +146,14 @@ struct AccountRow: View {
                 if account.type == "api" { Pill(text: "api", color: Theme.muted) }
                 Text(account.email).font(.system(size: 11)).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 8)
+                if !isDefault {
+                    Button("Đặt mặc định") { Task { await store.setDefault(provider, account.name) } }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.muted)
+                        .disabled(store.busy)
+                        .help("Dùng account này khi chạy howl \(provider) không kèm tên")
+                }
                 if let plan = account.quota?.plan, !plan.isEmpty {
                     Text(plan).font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.muted)
                         .padding(.horizontal, 6).padding(.vertical, 2)
@@ -214,5 +240,85 @@ struct WindowRow: View {
                 .frame(width: 64, alignment: .trailing)
         }
         .help(window.resetsAt.map { "reset \(resetFormat.string(from: $0))" } ?? "")
+    }
+}
+
+/// AddAccountForm: thêm account (hoặc API account với claude) ngay trong thẻ provider.
+struct AddAccountForm: View {
+    let provider: String
+    @EnvironmentObject var store: Store
+
+    private var canAPI: Bool { store.status[provider]?.capabilities.api == true }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if canAPI {
+                Picker("", selection: $store.addAPI) {
+                    Text("Đăng nhập subscription").tag(false)
+                    Text("API key").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(maxWidth: 300)
+            }
+            HStack(spacing: 8) {
+                TextField("tên account (chữ, số, _ -)", text: $store.newName)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 180)
+                if store.addAPI && canAPI {
+                    SecureField("API key", text: $store.apiKey).textFieldStyle(.roundedBorder)
+                }
+            }
+            if store.addAPI && canAPI {
+                TextField("base URL (trống = Anthropic)", text: $store.apiBase).textFieldStyle(.roundedBorder)
+            }
+            HStack(spacing: 8) {
+                Button("Thêm") { Task { await store.submitAdd() } }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(store.busy || store.newName.isEmpty || (store.addAPI && store.apiKey.isEmpty))
+                Button("Huỷ") { store.addingProvider = nil }
+                    .keyboardShortcut(.cancelAction)
+                Spacer()
+                if !store.addAPI {
+                    Text("Sau khi tạo, đăng nhập trong terminal").font(.system(size: 11)).foregroundStyle(Theme.muted)
+                }
+            }
+            .controlSize(.small)
+        }
+        .font(.system(size: 12))
+        .padding(10)
+        .background(Theme.bg, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.border))
+    }
+}
+
+/// NoticeLine: kết quả thao tác; lệnh đăng nhập có nút chép.
+struct NoticeLine: View {
+    let text: String
+    let isError: Bool
+    let dismiss: () -> Void
+
+    private var command: String? {
+        text.range(of: "howl ").map { String(text[$0.lowerBound...]) }
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: isError ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
+            Text(text).lineLimit(2).textSelection(.enabled)
+            Spacer()
+            if let cmd = command, !isError {
+                Button("Chép lệnh") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(cmd, forType: .string)
+                }
+                .buttonStyle(.plain).fontWeight(.medium)
+            }
+            Button(action: dismiss) { Image(systemName: "xmark") }.buttonStyle(.plain)
+        }
+        .font(.system(size: 11))
+        .foregroundStyle(isError ? Theme.bad : Theme.ok)
+        .padding(.horizontal, 8).padding(.vertical, 6)
+        .background((isError ? Theme.bad : Theme.ok).opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
     }
 }

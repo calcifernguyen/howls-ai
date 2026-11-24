@@ -51,7 +51,7 @@ Quota agy khi token hết hạn cần OAuth client installed-app của agy, đ�
 ## HowlDash
 
 Cửa sổ dashboard mở khi chạy app (đóng rồi bấm icon Dock để mở lại). Menu bar: % cao nhất trong các window của default account; popover liệt kê mọi provider/account, refresh 5 phút, lỗi thì giữ số cũ ("cũ từ HH:mm").
-Settings: default account, thêm account / API account, flags, provider config, overlay claude. App chỉ gọi `howl` (tìm ở `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`).
+Màn quota: đặt account mặc định, thêm account / API account. Settings: flags, provider config, overlay claude. App chỉ gọi `howl` (tìm ở `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`).
 Kiểm tra không cần UI: `~/Applications/HowlDash.app/Contents/MacOS/HowlDash --check`.
 
 ## Test
