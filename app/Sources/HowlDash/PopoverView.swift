@@ -2,6 +2,8 @@ import AppKit
 import SwiftUI
 
 struct PopoverView: View {
+    var width: CGFloat = 400
+    var maxHeight: CGFloat = 560
     @EnvironmentObject var store: Store
     @Environment(\.openSettings) private var openSettings
 
@@ -13,7 +15,7 @@ struct PopoverView: View {
                 }
                 .padding(14)
             }
-            .frame(maxHeight: 560)
+            .frame(maxHeight: maxHeight)
             Divider()
             HStack {
                 Button {
@@ -31,7 +33,7 @@ struct PopoverView: View {
             }
             .padding(10)
         }
-        .frame(width: 400)
+        .frame(minWidth: width, maxWidth: width == 400 ? 400 : .infinity)
     }
 }
 

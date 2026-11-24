@@ -24,6 +24,12 @@ struct HowlDashApp: App {
     @StateObject private var store = Store()
 
     var body: some Scene {
+        // Cửa sổ dashboard: mở khi chạy app; đóng rồi bấm icon Dock để mở lại. Menu bar có thể bị tai thỏ che.
+        Window("HowlDash", id: "dashboard") {
+            PopoverView(width: 560, maxHeight: .infinity).environmentObject(store)
+        }
+        .defaultSize(width: 560, height: 760)
+
         MenuBarExtra {
             PopoverView().environmentObject(store)
         } label: {
