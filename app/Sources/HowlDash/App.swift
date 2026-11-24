@@ -8,6 +8,13 @@ struct Main {
         if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLine.arguments.count {
             let store = await Store(autoRefresh: false)
             await store.refresh()
+            if CommandLine.arguments.contains("--snapshot-add") {
+                await MainActor.run {
+                    store.startAdding("claude")
+                    store.addAPI = true
+                    store.notice["gpt"] = ("đã tạo work. Đăng nhập bằng: howl gpt work", false)
+                }
+            }
             await snapshot(store, to: CommandLine.arguments[i + 1])
             return
         }

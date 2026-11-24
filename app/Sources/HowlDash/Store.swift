@@ -9,6 +9,16 @@ final class Store: ObservableObject {
     @Published var failure: [String: String] = [:]
     @Published var loading = false
     @Published var lastRefresh: Date?
+
+    // Form thêm account trên màn quota (một form mở tại một thời điểm).
+    @Published var addingProvider: String?
+    @Published var addAPI = false
+    @Published var newName = ""
+    @Published var apiKey = ""
+    @Published var apiBase = ""
+    @Published var busy = false
+    /// notice: thông báo theo provider sau một thao tác (lỗi hoặc thành công).
+    @Published var notice: [String: (text: String, isError: Bool)] = [:]
     private var timer: Timer?
     /// lastGood: thời điểm lấy được quota gần nhất của từng "provider/account".
     private var lastGood: [String: Date] = [:]
@@ -48,6 +58,50 @@ final class Store: ObservableObject {
         }
         loading = false
         lastRefresh = Date()
+    }
+
+    func startAdding(_ p: String) {
+        addingProvider = p
+        addAPI = false
+        newName = ""
+        apiKey = ""
+        apiBase = ""
+        notice[p] = nil
+    }
+
+    /// perform: chạy một lệnh howl cho provider p, ghi notice, refresh khi thành công.
+    @discardableResult
+    func perform(_ p: String, _ args: [String], stdin: String? = nil, ok: String) async -> Bool {
+        busy = true
+        defer { busy = false }
+        do {
+            _ = try await Howl.run(args, stdin: stdin)
+            notice[p] = (ok, false)
+            await refresh()
+            return true
+        } catch {
+            notice[p] = (error.localizedDescription, true)
+            return false
+        }
+    }
+
+    func setDefault(_ p: String, _ name: String) async {
+        await perform(p, [p, "default", name], ok: "\(name) là account mặc định")
+    }
+
+    func submitAdd() async {
+        guard let p = addingProvider, !newName.isEmpty else { return }
+        let name = newName
+        let done: Bool
+        if addAPI {
+            done = await perform(p, [p, "add-api", name], stdin: "\(apiKey)\n\(apiBase)\n", ok: "đã thêm API account \(name)")
+        } else {
+            done = await perform(p, [p, "add", name], ok: "đã tạo \(name). Đăng nhập bằng: howl \(p) \(name)")
+        }
+        if done {
+            addingProvider = nil
+            apiKey = ""
+        }
     }
 
     /// keepingStale: account lỗi lần này (mạng, token...) giữ quota cũ kèm thời điểm lấy được.

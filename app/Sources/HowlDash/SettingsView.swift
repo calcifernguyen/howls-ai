@@ -26,43 +26,6 @@ struct ProviderSettings: View {
             if !m.message.isEmpty {
                 Text(m.message).foregroundStyle(m.isError ? .red : .green).textSelection(.enabled)
             }
-            Section("Account") {
-                ForEach(status?.accounts ?? []) { a in
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(a.name).fontWeight(a.name == status?.default ? .semibold : .regular)
-                            Text("\(a.email) · \(a.type)").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        if a.name == status?.default {
-                            Text("default").font(.caption).foregroundStyle(.secondary)
-                        } else {
-                            Button("Đặt default") { act([provider, "default", a.name], "default = \(a.name)") }
-                        }
-                        Button("Chép lệnh đăng nhập") { copy(status?.capabilities.add == false ? "\(provider) login" : "howl \(provider) \(a.name)") }
-                    }
-                }
-                if status?.capabilities.add == true {
-                    HStack {
-                        TextField("tên account mới", text: $m.newName)
-                        Button("Thêm") { act([provider, "add", m.newName], "đã tạo \(m.newName); login bằng lệnh đã copy") { copy("howl \(provider) \(m.newName)"); m.newName = "" } }
-                            .disabled(m.newName.isEmpty)
-                    }
-                }
-                if status?.capabilities.api == true {
-                    HStack {
-                        TextField("API account", text: $m.apiName).frame(width: 120)
-                        SecureField("API key", text: $m.apiKey)
-                        TextField("base URL (trống = Anthropic)", text: $m.apiBase)
-                        Button("Thêm API") {
-                            act(["claude", "add-api", m.apiName], "đã lưu API account \(m.apiName)", stdin: "\(m.apiKey)\n\(m.apiBase)\n") {
-                                m.apiKey = ""; m.apiName = ""; m.apiBase = ""
-                            }
-                        }
-                        .disabled(m.apiName.isEmpty || m.apiKey.isEmpty)
-                    }
-                }
-            }
             Section("Flags (gắn vào alias)") {
                 HStack {
                     TextField("flags", text: $m.flags).font(.body.monospaced())
@@ -104,12 +67,6 @@ struct ProviderSettings: View {
     private func show(_ text: String, error: Bool) {
         m.message = text
         m.isError = error
-    }
-
-    private func copy(_ s: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(s, forType: .string)
-        show("đã copy: \(s)", error: false)
     }
 
     /// act: chạy một lệnh howl, báo kết quả, refresh status.
@@ -162,10 +119,6 @@ struct ProviderSettings: View {
 final class SettingsModel: ObservableObject {
     @Published var message = ""
     @Published var isError = false
-    @Published var newName = ""
-    @Published var apiName = ""
-    @Published var apiKey = ""
-    @Published var apiBase = ""
     @Published var flags = ""
     @Published var config = ""
     @Published var configFile: ConfigFile?
