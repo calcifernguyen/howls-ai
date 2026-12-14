@@ -140,6 +140,16 @@ func link(src, dst string, out io.Writer) error {
 func bakName(p string) string { return fmt.Sprintf("%s.howl-bak-%d", p, time.Now().Unix()) }
 
 // keychain: mật khẩu generic password trong login keychain macOS.
-func keychain(service, account string) ([]byte, error) {
+// Biến để test thay.
+var keychain = func(service, account string) ([]byte, error) {
 	return exec.Command("security", "find-generic-password", "-s", service, "-a", account, "-w").Output()
+}
+
+// keychainDel: xoá generic password; không có item thì bỏ qua. Biến để test thay.
+var keychainDel = func(service, account string) error {
+	out, err := exec.Command("security", "delete-generic-password", "-s", service, "-a", account).CombinedOutput()
+	if err != nil && !strings.Contains(string(out), "could not be found") {
+		return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }

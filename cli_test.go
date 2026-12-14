@@ -192,3 +192,40 @@ func TestGptRunExecsCodexWithAccountEnv(t *testing.T) {
 		t.Errorf("default run = %.300s", s)
 	}
 }
+
+func TestRmMovesToTrashAndCleansConfig(t *testing.T) {
+	h := tempHome(t)
+	var delSvc string
+	old := keychainDel
+	keychainDel = func(s, _ string) error { delSvc = s; return nil }
+	t.Cleanup(func() { keychainDel = old })
+	os.MkdirAll(filepath.Join(h, ".claude"), 0o755)
+	mustRun(t, "claude", "add", "work")
+	mustRun(t, "claude", "default", "work")
+	mustRun(t, "claude", "alias", "add", "cw", "work")
+	dir := filepath.Join(h, ".claude-work")
+
+	mustRun(t, "claude", "rm", "work")
+
+	if exists(dir) {
+		t.Fatal("thư mục account còn")
+	}
+	if m, _ := filepath.Glob(filepath.Join(h, ".Trash", ".claude-work-*")); len(m) != 1 {
+		t.Fatalf("trash: %v", m)
+	}
+	if delSvc != keychainService(dir, true) {
+		t.Errorf("keychain service %q", delSvc)
+	}
+	cfg, _ := loadConfig()
+	if cfg.Default["claude"] != "" || len(cfg.Aliases) != 0 {
+		t.Errorf("config chưa dọn: %+v", cfg)
+	}
+	if b, _ := os.ReadFile(aliasesFile()); strings.Contains(string(b), "cw") {
+		t.Error("aliases.zsh còn alias cw")
+	}
+	for _, args := range [][]string{{"claude", "rm", "main"}, {"claude", "rm", "nope"}, {"claude", "rm"}} {
+		if _, _, code := runCLI(t, "", args...); code == 0 {
+			t.Errorf("%v phải lỗi", args)
+		}
+	}
+}

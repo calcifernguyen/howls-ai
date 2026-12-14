@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -104,8 +105,8 @@ func TestClaudeRunIsolatesAccounts(t *testing.T) {
 	if !strings.Contains(s, "CLAUDE_CODE_EFFORT=high") {
 		t.Error("env khác phải giữ")
 	}
-	if b, _ := os.ReadFile(mem); !strings.Contains(string(b), `"CLAUDE_MEM_MODEL": "m"`) || !strings.Contains(string(b), dir+`"`) {
-		t.Errorf("claude-mem = %s", b)
+	if b, _ := os.ReadFile(mem); !strings.Contains(string(b), `"/old"`) {
+		t.Errorf("API account không được ghi vào claude-mem (không đọc overlay): %s", b)
 	}
 
 	*got = nil
@@ -122,5 +123,63 @@ func TestClaudeQuotaTextMatchesHcc(t *testing.T) {
 		"  7d         ████████░░░░░░░░░░░░  40%  reset Mon 09:00\n"
 	if got := quotaText(t, claude{}, "main", "a@x.com", r, err); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestClaudeMemPinAndAuto(t *testing.T) {
+	h := setupClaude(t)
+	fakeBin(t, "claude")
+	fakeExec(t)
+	mem := filepath.Join(h, ".claude-mem", "settings.json")
+	os.MkdirAll(filepath.Dir(mem), 0o700)
+	os.WriteFile(mem, []byte(`{"CLAUDE_MEM_MODEL":"m","CLAUDE_MEM_CLAUDE_CONFIG_DIR":"/old"}`), 0o600)
+	memDir := func() string {
+		b, _ := os.ReadFile(mem)
+		var m map[string]any
+		json.Unmarshal(b, &m)
+		d, _ := m["CLAUDE_MEM_CLAUDE_CONFIG_DIR"].(string)
+		return d
+	}
+	mustRun(t, "claude", "add", "work")
+	mustRun(t, "claude", "add", "other")
+	runCLI(t, "tok\n\n", "claude", "add-api", "api")
+	work := filepath.Join(h, ".claude-work")
+
+	mustRun(t, "claude", "mem", "work")
+	if memDir() != work {
+		t.Fatalf("mem work = %q", memDir())
+	}
+	mustRun(t, "claude", "other")
+	if memDir() != work {
+		t.Errorf("đã ghim, launch account khác không được đổi: %q", memDir())
+	}
+	if got := mustRun(t, "claude", "mem"); got != "work (ghim)\n" {
+		t.Errorf("mem = %q", got)
+	}
+	var st struct {
+		MemAccount   string `json:"memAccount"`
+		MemPinned    bool   `json:"memPinned"`
+		Capabilities struct{ Mem bool }
+	}
+	json.Unmarshal([]byte(mustRun(t, "claude", "status")), &st)
+	if st.MemAccount != "work" || !st.MemPinned || !st.Capabilities.Mem {
+		t.Errorf("status = %+v", st)
+	}
+
+	mustRun(t, "claude", "mem", "main")
+	if memDir() != "" {
+		t.Errorf("main phải rỗng (keychain không hash): %q", memDir())
+	}
+	if _, _, code := runCLI(t, "", "claude", "mem", "api"); code == 0 {
+		t.Error("API account phải bị từ chối")
+	}
+
+	mustRun(t, "claude", "mem", "auto")
+	mustRun(t, "claude", "other")
+	if memDir() != filepath.Join(h, ".claude-other") {
+		t.Errorf("auto: launch phải ghi đè: %q", memDir())
+	}
+	if got := mustRun(t, "claude", "mem"); got != "other (auto)\n" {
+		t.Errorf("mem auto = %q", got)
 	}
 }

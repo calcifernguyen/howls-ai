@@ -3,3 +3,4 @@
 /howl
 app/.build/
 *.app
+.DS_Store

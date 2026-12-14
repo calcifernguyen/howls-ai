@@ -99,6 +99,8 @@ func (a agy) email(acct string) string {
 	return "(không rõ)"
 }
 
+var agyTokenURL = "https://oauth2.googleapis.com/token"
+
 const cloudcodeURL = "https://daily-cloudcode-pa.googleapis.com/v1internal:"
 
 // Server nhận diện client theo User-Agent: khác "antigravity/..." => UNSUPPORTED_CLIENT / 403.
@@ -136,27 +138,48 @@ func (a agy) readToken(acct string) (agyToken, error) {
 	return f.Token, nil
 }
 
-// agyOAuthClient: OAuth client installed-app của agy (lấy từ binary agy), env ưu tiên, rồi config howl.
-func agyOAuthClient() (string, string) {
-	id, secret := os.Getenv("HOWL_AGY_OAUTH_CLIENT_ID"), os.Getenv("HOWL_AGY_OAUTH_CLIENT_SECRET")
-	if id != "" && secret != "" {
-		return id, secret
+// agyOAuthClients: cặp OAuth client có thể dùng: env, config howl, rồi mọi cặp tìm được trong binary agy.
+func agyOAuthClients() [][2]string {
+	var out [][2]string
+	if id, secret := os.Getenv("HOWL_AGY_OAUTH_CLIENT_ID"), os.Getenv("HOWL_AGY_OAUTH_CLIENT_SECRET"); id != "" && secret != "" {
+		out = append(out, [2]string{id, secret})
 	}
-	c, _ := loadConfig()
-	return c.AgyOAuth.ClientID, c.AgyOAuth.ClientSecret
+	if c, _ := loadConfig(); c.AgyOAuth.ClientID != "" && c.AgyOAuth.ClientSecret != "" {
+		out = append(out, [2]string{c.AgyOAuth.ClientID, c.AgyOAuth.ClientSecret})
+	}
+	return append(out, discoverAgyClients()...)
 }
 
-// accessToken: còn hạn thì dùng luôn, hết hạn thì refresh (không ghi đè token của agy).
+// accessToken: còn hạn thì dùng luôn, hết hạn thì refresh (refresh token Google không xoay vòng nên không ghi lại).
+// Cặp client đúng (không phải từ env) được lưu vào config howl để lần sau không thử lại.
 func (agy) accessToken(t agyToken) (string, error) {
 	if time.Until(t.Expiry) > time.Minute {
 		return t.AccessToken, nil
 	}
-	id, secret := agyOAuthClient()
-	if id == "" || secret == "" {
-		return "", fmt.Errorf("token hết hạn; để refresh cần agyOAuth trong %s hoặc env HOWL_AGY_OAUTH_CLIENT_ID/SECRET", configFile())
+	clients := agyOAuthClients()
+	if len(clients) == 0 {
+		return "", fmt.Errorf("token hết hạn; không tìm được OAuth client trong binary agy, đặt agyOAuth trong %s hoặc env HOWL_AGY_OAUTH_CLIENT_ID/SECRET", configFile())
 	}
-	resp, err := httpClient.PostForm("https://oauth2.googleapis.com/token", url.Values{
-		"grant_type": {"refresh_token"}, "client_id": {id}, "client_secret": {secret}, "refresh_token": {t.RefreshToken},
+	var lastErr error
+	for _, c := range clients {
+		tok, err := agyRefresh(c[0], c[1], t.RefreshToken)
+		if err == nil {
+			if os.Getenv("HOWL_AGY_OAUTH_CLIENT_ID") != c[0] {
+				updateConfig(func(cfg *config) { cfg.AgyOAuth.ClientID, cfg.AgyOAuth.ClientSecret = c[0], c[1] })
+			}
+			return tok, nil
+		}
+		lastErr = err
+		if !strings.Contains(err.Error(), "_client") { // lỗi không phải do sai client (vd invalid_grant): thử cặp khác vô ích
+			break
+		}
+	}
+	return "", lastErr
+}
+
+func agyRefresh(id, secret, refresh string) (string, error) {
+	resp, err := httpClient.PostForm(agyTokenURL, url.Values{
+		"grant_type": {"refresh_token"}, "client_id": {id}, "client_secret": {secret}, "refresh_token": {refresh},
 	})
 	if err != nil {
 		return "", err
