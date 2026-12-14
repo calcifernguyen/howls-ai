@@ -10,8 +10,12 @@ import (
 )
 
 type config struct {
-	Default  map[string]string `json:"default,omitempty"`
-	Flags    map[string]string `json:"flags,omitempty"`
+	Default map[string]string `json:"default,omitempty"`
+	Flags   map[string]string `json:"flags,omitempty"`
+	// MemAccount: account claude ghim cho claude-mem tóm tắt; rỗng = account launch sau cùng.
+	MemAccount string `json:"memAccount,omitempty"`
+	// Aliases: alias tuỳ ý -> account, sinh ra ~/.config/howl/aliases.zsh.
+	Aliases  map[string]aliasTarget `json:"aliases,omitempty"`
 	AgyOAuth struct {
 		ClientID     string `json:"clientId,omitempty"`
 		ClientSecret string `json:"clientSecret,omitempty"`

@@ -87,17 +87,34 @@ func (g gpt) email(acct string) string {
 	return c.Email
 }
 
-// token: access token từ auth.json. Không tự refresh (codex refresh khi chạy).
+// token: access token từ auth.json; hết hạn thì refresh và ghi lại auth.json.
 func (g gpt) token(acct string) (codexTokens, error) {
-	t, err := readCodexAuth(g.dir(acct))
+	dir := g.dir(acct)
+	t, err := readCodexAuth(dir)
 	if err != nil || t.AccessToken == "" {
 		return t, fmt.Errorf("chưa login, chạy: howl gpt %s", acct)
 	}
-	var c struct {
-		Exp int64 `json:"exp"`
+	expired := func(t codexTokens) bool {
+		var c struct {
+			Exp int64 `json:"exp"`
+		}
+		return jwtClaims(t.AccessToken, &c) == nil && c.Exp < time.Now().Unix()
 	}
-	if jwtClaims(t.AccessToken, &c) == nil && c.Exp < time.Now().Unix() {
-		return t, fmt.Errorf("token hết hạn, chạy: howl gpt %s", acct)
+	if !expired(t) {
+		return t, nil
+	}
+	err = withLock("gpt-"+acct, func() error {
+		if t, err = readCodexAuth(dir); err != nil || !expired(t) { // process khác có thể vừa refresh
+			return err
+		}
+		if err := refreshCodexAuth(dir); err != nil {
+			return err
+		}
+		t, err = readCodexAuth(dir)
+		return err
+	})
+	if err != nil {
+		return t, fmt.Errorf("token hết hạn, refresh lỗi (%v); chạy: howl gpt %s", err, acct)
 	}
 	return t, nil
 }

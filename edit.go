@@ -34,12 +34,20 @@ func cmdFlags(p provider, args []string, out io.Writer) error {
 	if bad {
 		return fmt.Errorf("flags không hợp lệ (một chuỗi, mỗi từ bắt đầu bằng -, không chứa ' \" \\ ` $ ; | & < > ( ) xuống dòng): %q", args[0])
 	}
-	return updateConfig(func(c *config) {
+	if err := updateConfig(func(c *config) {
 		if c.Flags == nil {
 			c.Flags = map[string]string{}
 		}
 		c.Flags[p.name()] = f
-	})
+	}); err != nil {
+		return err
+	}
+	cfg, err := loadConfig()
+	if err != nil || len(cfg.Aliases) == 0 {
+		return err
+	}
+	return writeAliases(cfg) // alias đã tạo mang flags mới
+
 }
 
 func sha(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
@@ -78,6 +86,10 @@ func cmdConfig(p provider, args []string, in io.Reader, out io.Writer) error {
 		enc.SetIndent("", "  ")
 		return enc.Encode(map[string]string{"path": path, "sha256": sha(cur), "format": configFormat(path), "content": string(cur)})
 	case len(args) == 3 && args[0] == "set" && args[1] == "--sha":
+	case len(args) == 1 && args[0] == "fields":
+		return cmdFields(p, out)
+	case (len(args) == 2 || len(args) == 3) && args[0] == "put":
+		return cmdPut(p, args[1], strings.Join(args[2:], ""), out)
 	default:
 		return fmt.Errorf("usage: howl %s config get | config set --sha <sha256 lúc get> < nội dung mới", p.name())
 	}

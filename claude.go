@@ -56,10 +56,12 @@ func (c claude) add(acct string, out io.Writer) error {
 	return linkShared(c.dir("main"), c.dir(acct), claudeShared, claudeSharedDirs, true, out)
 }
 
-// launch: sync claude-mem về account này, có overlay thì thêm --settings trước args của user.
+// launch: chưa ghim account claude-mem thì sync về account này (trừ API account), có overlay thì thêm --settings.
 func (c claude) launch(acct string, args []string) ([]string, error) {
-	if err := syncClaudeMem(c.dir(acct)); err != nil {
-		fmt.Fprintln(os.Stderr, "howl: bỏ qua sync claude-mem:", err)
+	if cfg, err := loadConfig(); err == nil && cfg.MemAccount == "" && !isAPI(c.dir(acct)) {
+		if err := syncClaudeMem(c.memDir(acct)); err != nil {
+			fmt.Fprintln(os.Stderr, "howl: bỏ qua sync claude-mem:", err)
+		}
 	}
 	if f := overlayFile(c.dir(acct)); exists(f) {
 		return append([]string{"--settings", f}, args...), nil
@@ -67,10 +69,80 @@ func (c claude) launch(acct string, args []string) ([]string, error) {
 	return args, nil
 }
 
+// memDir: giá trị CLAUDE_MEM_CLAUDE_CONFIG_DIR. main = rỗng: set ~/.claude sẽ dùng keychain hash, không phải credential main.
+func (c claude) memDir(acct string) string {
+	if acct == "main" {
+		return ""
+	}
+	return c.dir(acct)
+}
+
+func claudeMemFile() string { return filepath.Join(home(), ".claude-mem", "settings.json") }
+
+// memAccount: account claude-mem đang dùng để tóm tắt; không khớp account nào thì trả dir thô.
+func (c claude) memAccount() string {
+	b, err := os.ReadFile(claudeMemFile())
+	if err != nil {
+		return ""
+	}
+	var cfg map[string]any
+	json.Unmarshal(b, &cfg)
+	d, _ := cfg["CLAUDE_MEM_CLAUDE_CONFIG_DIR"].(string)
+	if d == "" {
+		return "main"
+	}
+	for _, a := range accounts(c) {
+		if c.dir(a) == filepath.Clean(d) {
+			return a
+		}
+	}
+	return d
+}
+
+// cmdMem: xem / ghim account claude-mem dùng để tóm tắt; auto = account launch sau cùng thắng.
+func (c claude) cmdMem(args []string, out io.Writer) error {
+	if len(args) > 1 {
+		return fmt.Errorf("usage: howl claude mem [name|auto]")
+	}
+	if len(args) == 0 {
+		cfg, err := loadConfig()
+		if err != nil {
+			return err
+		}
+		mode := "auto"
+		if cfg.MemAccount != "" {
+			mode = "ghim"
+		}
+		fmt.Fprintf(out, "%s (%s)\n", c.memAccount(), mode)
+		return nil
+	}
+	name := args[0]
+	if name == "auto" {
+		return updateConfig(func(cfg *config) { cfg.MemAccount = "" })
+	}
+	if err := resolve(c, name); err != nil {
+		return err
+	}
+	if isAPI(c.dir(name)) {
+		return fmt.Errorf("%q là API account: claude-mem không đọc overlay, chọn account subscription", name)
+	}
+	if !exists(claudeMemFile()) {
+		return fmt.Errorf("chưa cài claude-mem (%s)", claudeMemFile())
+	}
+	if err := updateConfig(func(cfg *config) { cfg.MemAccount = name }); err != nil {
+		return err
+	}
+	if err := syncClaudeMem(c.memDir(name)); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "claude-mem tóm tắt bằng %s (ghim)\n", name)
+	return nil
+}
+
 // syncClaudeMem: worker claude-mem dùng chung đọc CLAUDE_MEM_CLAUDE_CONFIG_DIR mỗi lần spawn => trỏ về account vừa chạy.
 // ponytail: account launch sau cùng thắng; theo từng session cần patch claude-mem.
 func syncClaudeMem(dir string) error {
-	p := filepath.Join(home(), ".claude-mem", "settings.json")
+	p := claudeMemFile()
 	b, err := os.ReadFile(p)
 	if os.IsNotExist(err) {
 		return nil
@@ -215,30 +287,57 @@ func keychainService(dir string, hashed bool) string {
 	return "Claude Code-credentials-" + hex.EncodeToString(sum[:])[:8]
 }
 
-// token: OAuth access token từ keychain. Không tự refresh (claude refresh khi chạy).
+// token: OAuth access token từ keychain; hết hạn thì refresh và ghi lại keychain.
 func (c claude) token(acct string) (string, error) {
 	dir := c.dir(acct)
-	find := func(hashed bool) ([]byte, error) { return keychain(keychainService(dir, hashed), os.Getenv("USER")) }
-	out, err := find(acct != "main")
+	user := os.Getenv("USER")
+	service := keychainService(dir, acct != "main")
+	out, err := keychain(service, user)
 	if err != nil && acct == "main" { // entry hash của main là của hcc bản cũ
-		out, err = find(true)
+		service = keychainService(dir, true)
+		out, err = keychain(service, user)
 	}
 	if err != nil {
 		return "", fmt.Errorf("chưa login, chạy: howl claude %s", acct)
 	}
+	tok, exp, err := claudeAccess(out)
+	if err != nil || exp > time.Now().UnixMilli() {
+		return tok, err
+	}
+	err = withLock("claude-"+acct, func() error {
+		if out, err = keychain(service, user); err != nil { // đọc lại: process khác có thể vừa refresh
+			return err
+		}
+		if tok, exp, err = claudeAccess(out); err != nil || exp > time.Now().UnixMilli() {
+			return err
+		}
+		fresh, err := refreshClaudeCred(out)
+		if err != nil {
+			return err
+		}
+		if err := keychainSet(service, user, fresh); err != nil {
+			return err
+		}
+		tok, _, err = claudeAccess(fresh)
+		return err
+	})
+	if err != nil {
+		return "", fmt.Errorf("token hết hạn, refresh lỗi (%v); chạy: howl claude %s", err, acct)
+	}
+	return tok, nil
+}
+
+func claudeAccess(raw []byte) (string, int64, error) {
 	var cred struct {
 		ClaudeAiOauth struct {
 			AccessToken string `json:"accessToken"`
 			ExpiresAt   int64  `json:"expiresAt"`
 		} `json:"claudeAiOauth"`
 	}
-	if err := json.Unmarshal(out, &cred); err != nil || cred.ClaudeAiOauth.AccessToken == "" {
-		return "", fmt.Errorf("credential không đọc được")
+	if err := json.Unmarshal(raw, &cred); err != nil || cred.ClaudeAiOauth.AccessToken == "" {
+		return "", 0, fmt.Errorf("credential không đọc được")
 	}
-	if cred.ClaudeAiOauth.ExpiresAt < time.Now().UnixMilli() {
-		return "", fmt.Errorf("token hết hạn, chạy: howl claude %s", acct)
-	}
-	return cred.ClaudeAiOauth.AccessToken, nil
+	return cred.ClaudeAiOauth.AccessToken, cred.ClaudeAiOauth.ExpiresAt, nil
 }
 
 func (c claude) quota(acct string) (quotaResult, error) {

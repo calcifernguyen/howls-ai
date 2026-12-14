@@ -7,27 +7,35 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
 	"syscall"
+	"time"
 )
 
 const usage = `howl — account switcher cho claude, gpt (codex), agy, muse
 
   howl <provider> add <name>        tạo/đồng bộ account, symlink shared item từ main
+  howl <provider> rm <name>         xoá account: thư mục vào ~/.Trash, dọn default/alias/claude-mem/keychain
   howl claude add-api <name>        như add, loại API account: nhập key (ẩn) + base URL, lưu overlay 0600
   howl <provider> list              liệt kê account (* = đang active)
   howl <provider> env <name>        in lệnh export, dùng: eval "$(howl <provider> env <name>)"
   howl <provider> alias [name]      in alias zsh gợi ý (kèm flags), dùng: eval "$(howl <provider> alias)"
+  howl <provider> alias add <alias> <name>   tạo alias tuỳ ý cho account vào ~/.config/howl/aliases.zsh (tự source từ ~/.zshrc)
+  howl <provider> alias rm <alias>           xoá alias đã tạo
   howl <provider> quota [name]      quota từng window + giờ reset (không name = mọi account)
   howl <provider> status            JSON account + default + flags + quota + capabilities (cho dashboard)
   howl providers                    tên các provider
   howl <provider> flags [value]     xem/đặt cờ gắn vào alias (chặn ký tự shell)
   howl <provider> config get        JSON {path, sha256, format, content} của provider config
   howl <provider> config set --sha <sha256>   ghi nội dung từ stdin (validate, backup, giữ symlink/mode)
+  howl <provider> config fields               JSON các key phổ biến (kiểu, lựa chọn, mô tả, giá trị)
+  howl <provider> config put <key> [value]    đặt một key (không value = xoá, về mặc định)
   howl claude overlay get|set <name>          overlay của account claude, secret bị che
+  howl claude mem [name|auto]       xem/ghim account claude-mem dùng để tóm tắt (auto = account launch sau cùng)
   howl quota                        quota mọi provider
   howl <provider> default [name]    set/xem default account (chưa set = main)
   howl <provider> <name> [args...]  chạy provider với account <name>
@@ -36,7 +44,7 @@ const usage = `howl — account switcher cho claude, gpt (codex), agy, muse
 provider: claude, gpt (= codex), agy, muse`
 
 // commands: tên lệnh, không dùng làm tên account.
-var commands = []string{"add", "add-api", "list", "ls", "env", "alias", "quota", "default", "status", "flags", "config", "overlay", "help"}
+var commands = []string{"add", "add-api", "list", "ls", "env", "alias", "quota", "default", "status", "flags", "config", "overlay", "mem", "rm", "help"}
 
 // execve: thay process bằng CLI của provider. Biến để test thay được.
 var execve = syscall.Exec
@@ -88,6 +96,11 @@ func dispatch(args []string, in io.Reader, out io.Writer) error {
 			return fmt.Errorf("usage: howl %s add <name>", p.name())
 		}
 		return cmdAdd(p, args[1], out)
+	case "rm":
+		if len(args) != 2 {
+			return fmt.Errorf("usage: howl %s rm <name>", p.name())
+		}
+		return cmdRm(p, args[1], out)
 	case "add-api":
 		c, ok := p.(claude)
 		if !ok || len(args) != 2 {
@@ -105,6 +118,9 @@ func dispatch(args []string, in io.Reader, out io.Writer) error {
 		}
 		return cmdEnv(p, args[1], out)
 	case "alias":
+		if len(args) > 1 && (args[1] == "add" || args[1] == "rm") {
+			return cmdAliasEdit(p, args[1:], out)
+		}
 		if len(args) > 2 {
 			return fmt.Errorf("usage: howl %s alias [name]", p.name())
 		}
@@ -117,6 +133,12 @@ func dispatch(args []string, in io.Reader, out io.Writer) error {
 		return cmdConfig(p, args[1:], in, out)
 	case "overlay":
 		return cmdOverlay(p, args[1:], in, out)
+	case "mem":
+		c, ok := p.(claude)
+		if !ok {
+			return fmt.Errorf("usage: howl claude mem [name|auto]")
+		}
+		return c.cmdMem(args[1:], out)
 	case "status":
 		return cmdStatus(p, out)
 	case "default":
@@ -143,6 +165,56 @@ func cmdAdd(p provider, name string, out io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(out, "OK: %s. Login: howl %s %s\n", p.dir(name), p.name(), name)
+	return nil
+}
+
+// cmdRm: chuyển thư mục account vào ~/.Trash (khôi phục được), xoá credential keychain riêng (claude),
+// dọn config trỏ tới account: default, claude-mem ghim, alias.
+func cmdRm(p provider, name string, out io.Writer) error {
+	if name == "main" {
+		return fmt.Errorf("không xoá được account main")
+	}
+	if err := resolve(p, name); err != nil {
+		return err
+	}
+	dir := p.dir(name)
+	trash := filepath.Join(home(), ".Trash", fmt.Sprintf("%s-%d", filepath.Base(dir), time.Now().Unix()))
+	if err := os.MkdirAll(filepath.Dir(trash), 0o700); err != nil {
+		return err
+	}
+	if err := os.Rename(dir, trash); err != nil {
+		return err
+	}
+	if _, ok := p.(claude); ok {
+		if err := keychainDel(keychainService(dir, true), os.Getenv("USER")); err != nil {
+			fmt.Fprintln(out, "bỏ qua xoá keychain:", err)
+		}
+	}
+	if err := updateConfig(func(c *config) {
+		if c.Default[p.name()] == name {
+			delete(c.Default, p.name())
+		}
+		if _, ok := p.(claude); ok && c.MemAccount == name {
+			c.MemAccount = ""
+		}
+		for n, t := range c.Aliases {
+			if t.Provider == p.name() && t.Account == name {
+				delete(c.Aliases, n)
+			}
+		}
+	}); err != nil {
+		return err
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	if exists(aliasesFile()) {
+		if err := writeAliases(cfg); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintf(out, "đã xoá %s (thùng rác: %s)\n", name, trash)
 	return nil
 }
 

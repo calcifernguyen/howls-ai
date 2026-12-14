@@ -16,12 +16,15 @@ type accountStatus struct {
 }
 
 type providerStatus struct {
-	Provider     string          `json:"provider"`
-	Default      string          `json:"default"`
-	Active       string          `json:"active"`
-	Flags        string          `json:"flags"`
-	Capabilities capabilities    `json:"capabilities"`
-	Accounts     []accountStatus `json:"accounts"`
+	Provider     string            `json:"provider"`
+	Default      string            `json:"default"`
+	Active       string            `json:"active"`
+	Flags        string            `json:"flags"`
+	Capabilities capabilities      `json:"capabilities"`
+	MemAccount   string            `json:"memAccount,omitempty"` // claude: account claude-mem đang tóm tắt
+	MemPinned    bool              `json:"memPinned,omitempty"`
+	Aliases      map[string]string `json:"aliases"` // alias tuỳ ý -> account
+	Accounts     []accountStatus   `json:"accounts"`
 }
 
 // accountType: subscription | api (chỉ claude có API account).
@@ -37,12 +40,13 @@ type capabilities struct {
 	Add     bool `json:"add"`
 	API     bool `json:"api"`
 	Overlay bool `json:"overlay"`
+	Mem     bool `json:"mem"`
 }
 
 func capsOf(p provider) capabilities {
 	_, isClaude := p.(claude)
 	_, isMuse := p.(muse)
-	return capabilities{Add: !isMuse, API: isClaude, Overlay: isClaude}
+	return capabilities{Add: !isMuse, API: isClaude, Overlay: isClaude, Mem: isClaude}
 }
 
 // cmdStatus: JSON cho dashboard. Quota mọi account lấy song song; lỗi từng account nằm trong account đó.
@@ -52,7 +56,10 @@ func cmdStatus(p provider, out io.Writer) error {
 		return err
 	}
 	def, _ := defaultAccount(p)
-	s := providerStatus{Provider: p.name(), Default: def, Active: activeAccount(p), Flags: cfg.flags(p), Capabilities: capsOf(p)}
+	s := providerStatus{Provider: p.name(), Default: def, Active: activeAccount(p), Flags: cfg.flags(p), Capabilities: capsOf(p), Aliases: aliasesOf(cfg, p)}
+	if c, ok := p.(claude); ok && exists(claudeMemFile()) {
+		s.MemAccount, s.MemPinned = c.memAccount(), cfg.MemAccount != ""
+	}
 	names := accounts(p)
 	s.Accounts = make([]accountStatus, len(names))
 	var wg sync.WaitGroup

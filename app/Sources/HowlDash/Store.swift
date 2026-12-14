@@ -17,6 +17,11 @@ final class Store: ObservableObject {
     @Published var apiKey = ""
     @Published var apiBase = ""
     @Published var busy = false
+    /// aliasing: "provider/account" đang mở popover tạo alias.
+    @Published var aliasing: String?
+    /// removing: "provider/account" đang hỏi xác nhận xoá.
+    @Published var removing: String?
+    @Published var aliasName = ""
     /// notice: thông báo theo provider sau một thao tác (lỗi hoặc thành công).
     @Published var notice: [String: (text: String, isError: Bool)] = [:]
     private var timer: Timer?
@@ -87,6 +92,23 @@ final class Store: ObservableObject {
 
     func setDefault(_ p: String, _ name: String) async {
         await perform(p, [p, "default", name], ok: "\(name) là account mặc định")
+    }
+
+    func setMem(_ name: String) async {
+        await perform("claude", ["claude", "mem", name], ok: name == "auto" ? "claude-mem: account launch sau cùng" : "claude-mem tóm tắt bằng \(name)")
+    }
+
+    @discardableResult
+    func addAlias(_ p: String, _ alias: String, _ account: String) async -> Bool {
+        await perform(p, [p, "alias", "add", alias, account], ok: "alias \(alias) => \(account); mở shell mới để dùng")
+    }
+
+    func removeAlias(_ p: String, _ alias: String) async {
+        await perform(p, [p, "alias", "rm", alias], ok: "đã xoá alias \(alias)")
+    }
+
+    func removeAccount(_ p: String, _ name: String) async {
+        await perform(p, [p, "rm", name], ok: "đã xoá \(name) (trong Thùng rác)")
     }
 
     func submitAdd() async {

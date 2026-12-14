@@ -104,6 +104,7 @@ func TestAgyExpiredTokenNeedsOAuthClient(t *testing.T) {
 	h := tempHome(t)
 	t.Setenv("HOWL_AGY_OAUTH_CLIENT_ID", "")
 	t.Setenv("HOWL_AGY_OAUTH_CLIENT_SECRET", "")
+	t.Setenv("PATH", t.TempDir()) // không có binary agy để quét client
 	p := filepath.Join(h, ".agy-w", agyTokenFile)
 	os.MkdirAll(filepath.Dir(p), 0o700)
 	tok, _ := json.Marshal(map[string]any{"token": map[string]any{"access_token": "a", "refresh_token": "r", "expiry": time.Now().Add(-time.Hour)}})

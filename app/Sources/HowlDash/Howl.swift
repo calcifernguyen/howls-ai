@@ -32,6 +32,7 @@ struct Capabilities: Decodable {
     let add: Bool
     let api: Bool
     let overlay: Bool
+    let mem: Bool?
 }
 
 struct ProviderStatus: Decodable {
@@ -40,7 +41,23 @@ struct ProviderStatus: Decodable {
     let active: String
     let flags: String
     let capabilities: Capabilities
+    /// memAccount: account claude-mem đang tóm tắt (nil = chưa cài claude-mem); memPinned: đã ghim bằng `howl claude mem`.
+    let memAccount: String?
+    let memPinned: Bool?
+    /// aliases: alias tự tạo -> account (`howl <p> alias add`).
+    let aliases: [String: String]?
     var accounts: [Account]
+}
+
+/// ConfigField: một key phổ biến của provider config (`howl <p> config fields`).
+struct ConfigField: Decodable, Identifiable {
+    var id: String { key }
+    let key: String
+    let label: String
+    let type: String
+    let options: [String]?
+    let info: String
+    let value: String
 }
 
 struct ConfigFile: Decodable {

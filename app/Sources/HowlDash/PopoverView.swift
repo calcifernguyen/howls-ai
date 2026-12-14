@@ -12,7 +12,9 @@ struct PopoverView: View {
         VStack(spacing: 0) {
             Header()
             ScrollView { DashboardContent().padding(16) }
-                .frame(maxHeight: maxHeight)
+                // Popover menu bar co theo ideal size, ScrollView ideal ~0 nên mất nội dung: popover cố định cao.
+                // ponytail: cao cố định, đo nội dung nếu ít account bị thừa chỗ trống.
+                .frame(height: maxHeight.isFinite ? maxHeight : nil)
             Divider().overlay(Theme.border)
             HStack {
                 Button("Cài đặt…") {
@@ -39,8 +41,9 @@ struct Header: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
+            Logo(size: 36)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Quota").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
+                Text("Howl's AI · Quota").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
                 Text(store.lastRefresh.map { "cập nhật \(hourMinute.string(from: $0))" } ?? "đang tải…")
                     .font(.system(size: 11)).foregroundStyle(Theme.muted)
             }
@@ -120,7 +123,9 @@ struct ProviderCard: View {
             if let s = store.status[provider] {
                 ForEach(Array(s.accounts.enumerated()), id: \.element.id) { i, a in
                     Divider().overlay(Theme.border)
-                    AccountRow(provider: provider, account: a, isDefault: a.name == s.default, accent: Theme.accent(provider))
+                    AccountRow(provider: provider, account: a, isDefault: a.name == s.default, accent: Theme.accent(provider),
+                               mem: s.capabilities.mem == true ? s.memAccount : nil, memPinned: s.memPinned == true,
+                               aliases: (s.aliases ?? [:]).filter { $0.value == a.name }.keys.sorted())
                 }
             } else if store.failure[provider] == nil {
                 ProgressView().controlSize(.small).padding(14)
@@ -137,27 +142,73 @@ struct AccountRow: View {
     @EnvironmentObject var store: Store
     let isDefault: Bool
     let accent: Color
+    /// mem: account claude-mem đang tóm tắt (nil = provider không hỗ trợ / chưa cài claude-mem).
+    let mem: String?
+    let memPinned: Bool
+    /// aliases: alias tự tạo trỏ tới account này.
+    let aliases: [String]
+    private var aliasKey: String { "\(provider)/\(account.name)" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Text(account.name).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text)
-                if isDefault { Pill(text: "mặc định", color: accent) }
                 if account.type == "api" { Pill(text: "api", color: Theme.muted) }
                 Text(account.email).font(.system(size: 11)).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 8)
-                if !isDefault {
-                    Button("Đặt mặc định") { Task { await store.setDefault(provider, account.name) } }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.muted)
-                        .disabled(store.busy)
-                        .help("Dùng account này khi chạy howl \(provider) không kèm tên")
+                // default: radio, luôn đúng 1 account sáng; bấm account sáng không làm gì.
+                ToggleChip(text: "default", on: isDefault, color: accent, help: "Dùng account này khi chạy howl \(provider) không kèm tên") {
+                    if !isDefault { Task { await store.setDefault(provider, account.name) } }
+                }
+                // claude-mem: bật = ghim account này cho claude-mem tóm tắt, tắt = auto (account launch sau cùng).
+                if mem != nil, account.type != "api" {
+                    let pinned = memPinned && mem == account.name
+                    ToggleChip(text: !memPinned && mem == account.name ? "claude-mem · auto" : "claude-mem", on: pinned, color: accent,
+                               help: pinned ? "Tắt: claude-mem quay về account launch sau cùng" : "Bật: ghim account này cho claude-mem tóm tắt") {
+                        Task { await store.setMem(pinned ? "auto" : account.name) }
+                    }
                 }
                 if let plan = account.quota?.plan, !plan.isEmpty {
                     Text(plan).font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.muted)
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .overlay(Capsule().stroke(Theme.border))
+                }
+                if account.name != "main" {
+                    Button { store.removing = aliasKey } label: { Image(systemName: "trash").font(.system(size: 10)) }
+                        .buttonStyle(.plain).foregroundStyle(Theme.muted).disabled(store.busy)
+                        .help("Xoá account \(account.name) (thư mục vào Thùng rác)")
+                        .confirmationDialog("Xoá account \(account.name)?", isPresented: Binding(get: { store.removing == aliasKey }, set: { if !$0 { store.removing = nil } })) {
+                            Button("Xoá", role: .destructive) { Task { await store.removeAccount(provider, account.name) } }
+                        } message: {
+                            Text("Thư mục account chuyển vào Thùng rác; xoá credential keychain, default và alias trỏ tới account này.")
+                        }
+                }
+            }
+            HStack(spacing: 6) {
+                ForEach(aliases, id: \.self) { n in
+                    HStack(spacing: 3) {
+                        Text(n).font(.system(size: 10, weight: .medium).monospaced())
+                        Button { Task { await store.removeAlias(provider, n) } } label: { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }
+                            .buttonStyle(.plain).disabled(store.busy).help("Xoá alias \(n)")
+                    }
+                    .foregroundStyle(Theme.muted)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .overlay(Capsule().stroke(Theme.border))
+                }
+                // Form inline (không dùng .popover: AccountRow render ở cả Window lẫn MenuBarExtra, popover đôi tự đóng nhau).
+                if store.aliasing == aliasKey {
+                    TextField("tên alias", text: $store.aliasName).textFieldStyle(.roundedBorder).frame(width: 140)
+                        .onSubmit(submitAlias)
+                    ToggleChip(text: "Tạo", on: true, color: accent, help: "Tạo alias \(store.aliasName)", action: submitAlias)
+                        .disabled(store.aliasName.isEmpty)
+                    ToggleChip(text: "Huỷ", on: false, color: accent, help: "Đóng form") { store.aliasing = nil }
+                } else {
+                    Button { store.aliasName = "\(provider == "gpt" ? "codex" : provider)-"; store.aliasing = aliasKey } label: {
+                        Label("alias", systemImage: "plus").font(.system(size: 10, weight: .medium))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.muted)
+                    .help("Tạo alias zsh chạy account này (ghi ~/.config/howl/aliases.zsh)")
                 }
             }
             if let err = account.error, account.quota == nil { ErrorLine(text: err) }
@@ -179,6 +230,46 @@ struct AccountRow: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+    }
+}
+
+/// ToggleChip: nút bật/tắt dạng chip, sáng = bật (nền màu provider), tối = tắt (viền mờ).
+struct ToggleChip: View {
+    let text: String
+    let on: Bool
+    let color: Color
+    let help: String
+    let action: () -> Void
+    @EnvironmentObject var store: Store
+
+    var body: some View {
+        Button(action: action) {
+            Text(text).font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(on ? Color.white : Theme.muted)
+                .padding(.horizontal, 7).padding(.vertical, 2)
+                .background(on ? color : Color.clear, in: Capsule())
+                .overlay(Capsule().stroke(on ? color : Theme.border))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(store.busy)
+        .help(help)
+    }
+}
+
+extension AccountRow {
+    func submitAlias() {
+        let n = store.aliasName
+        Task { if await store.addAlias(provider, n, account.name) { store.aliasing = nil } }
+    }
+}
+
+/// Logo: icon app (AppIcon.icns build từ docs/logo.png); chạy ngoài .app thì là icon mặc định.
+struct Logo: View {
+    var size: CGFloat
+
+    var body: some View {
+        Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)).resizable().interpolation(.high).frame(width: size, height: size)
     }
 }
 
