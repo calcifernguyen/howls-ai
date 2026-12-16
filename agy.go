@@ -61,6 +61,9 @@ func (agy) isAccount(d string) bool {
 }
 
 func (a agy) add(acct string, out io.Writer) error {
+	if runtime.GOOS == "windows" { // Credential Manager không theo HOME nên mọi account sẽ chung một token
+		return fmt.Errorf("agy chỉ hỗ trợ account main trên Windows")
+	}
 	h := a.dir(acct)
 	if err := os.MkdirAll(filepath.Join(h, ".gemini"), 0o700); err != nil {
 		return err

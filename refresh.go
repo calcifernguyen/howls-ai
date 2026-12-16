@@ -6,7 +6,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -15,7 +14,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -40,10 +38,9 @@ func withLock(name string, f func() error) error {
 		return err
 	}
 	defer fd.Close()
-	if err := syscall.Flock(int(fd.Fd()), syscall.LOCK_EX); err != nil {
+	if err := lockFile(fd); err != nil {
 		return err
 	}
-	defer syscall.Flock(int(fd.Fd()), syscall.LOCK_UN)
 	return f()
 }
 
@@ -71,20 +68,6 @@ func postToken(url string, body map[string]string) (map[string]any, error) {
 		return nil, fmt.Errorf("refresh token: không có access_token")
 	}
 	return r, nil
-}
-
-// keychainSet: ghi generic password rồi đọc lại so byte. Biến để test thay.
-// Không dùng `security -i`: dòng stdin bị cắt ~4KB hex => credential > ~2KB hỏng (claude-mem mất login).
-// ponytail: secret nằm trong argv vài ms (thấy qua ps); cần kín hơn thì gọi Security.framework qua cgo.
-var keychainSet = func(service, account string, value []byte) error {
-	if out, err := exec.Command("security", "add-generic-password", "-U", "-a", account, "-s", service, "-X", hex.EncodeToString(value)).CombinedOutput(); err != nil {
-		return fmt.Errorf("ghi keychain %s: %v %s", service, err, out)
-	}
-	got, err := keychain(service, account)
-	if err != nil || strings.TrimSuffix(string(got), "\n") != string(value) {
-		return fmt.Errorf("ghi keychain %s: đọc lại không khớp (%d/%d byte)", service, len(got), len(value))
-	}
-	return nil
 }
 
 // refreshClaudeCred: credential JSON keychain -> credential mới (giữ mọi field khác).

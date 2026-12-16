@@ -12,7 +12,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -45,9 +44,6 @@ provider: claude, gpt (= codex), agy, muse`
 
 // commands: tên lệnh, không dùng làm tên account.
 var commands = []string{"add", "add-api", "list", "ls", "env", "alias", "quota", "default", "status", "flags", "config", "overlay", "mem", "rm", "help"}
-
-// execve: thay process bằng CLI của provider. Biến để test thay được.
-var execve = syscall.Exec
 
 func main() { os.Exit(cli(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 

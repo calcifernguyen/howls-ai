@@ -31,6 +31,8 @@ go build -o ~/.local/bin/howl .
 app/build.sh                       # cài ~/Applications/Howl's AI.app, ký ad-hoc
 ```
 
+CLI chạy được trên Linux và Windows: `GOOS=linux GOARCH=amd64 go build` hoặc `GOOS=windows GOARCH=amd64 go build`. Ngoài macOS, credential của claude nằm ở `<thư mục account>/.credentials.json` thay cho keychain. Trên Windows, `agy` chỉ có account `main` và `howl` không tự thêm alias cho PowerShell.
+
 ## Cách dùng
 
 ```sh

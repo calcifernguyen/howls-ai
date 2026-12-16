@@ -21,6 +21,7 @@ func tempHome(t *testing.T) string {
 	t.Helper()
 	h := t.TempDir()
 	t.Setenv("HOME", h)
+	t.Setenv("USERPROFILE", h) // Windows: UserHomeDir đọc biến này, không đọc HOME
 	for _, k := range []string{"CODEX_HOME", "CODEX_ACCOUNT", "CLAUDE_CONFIG_DIR", "CLAUDE_ACCOUNT", "AGY_ACCOUNT", "NO_COLOR"} {
 		t.Setenv(k, "")
 		os.Unsetenv(k)
