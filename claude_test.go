@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -29,7 +30,7 @@ func TestClaudeEnvMainUsesNoConfigDir(t *testing.T) {
 		t.Errorf("main = %q", got)
 	}
 	mustRun(t, "claude", "add", "work")
-	want := `unset CLAUDE_CODE_SUBAGENT_MODEL; export CLAUDE_CONFIG_DIR="` + filepath.Join(h, ".claude-work") + `" CLAUDE_ACCOUNT="work"` + "\n"
+	want := `unset CLAUDE_CODE_SUBAGENT_MODEL; export CLAUDE_CONFIG_DIR=` + strconv.Quote(filepath.Join(h, ".claude-work")) + ` CLAUDE_ACCOUNT="work"` + "\n"
 	if got := mustRun(t, "claude", "env", "work"); got != want {
 		t.Errorf("work = %q", got)
 	}
@@ -44,7 +45,7 @@ func TestClaudeAddAPIStoresOverlayPrivately(t *testing.T) {
 	if _, errs, code := runCLI(t, "sk-1\n\n", "claude", "add-api", "x"); code != 0 {
 		t.Fatal(errs)
 	}
-	if fi, err := os.Stat(f); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(f); err != nil || !modeOK(fi, 0o600) {
 		t.Fatalf("overlay: %v %v", fi, err)
 	}
 	if b, _ := os.ReadFile(f); !strings.Contains(string(b), `"ANTHROPIC_API_KEY": "sk-1"`) {
@@ -67,7 +68,7 @@ func TestClaudeAddAPIStoresOverlayPrivately(t *testing.T) {
 	if strings.Contains(string(b), "ANTHROPIC_API_KEY") {
 		t.Error("key cũ phải bị bỏ")
 	}
-	if fi, _ := os.Stat(f); fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Stat(f); !modeOK(fi, 0o600) {
 		t.Errorf("mode = %v (file cũ 0644 phải bị siết)", fi.Mode())
 	}
 	out := mustRun(t, "claude", "quota", "x")
@@ -77,6 +78,7 @@ func TestClaudeAddAPIStoresOverlayPrivately(t *testing.T) {
 }
 
 func TestClaudeRunIsolatesAccounts(t *testing.T) {
+	skipWindows(t)
 	h := setupClaude(t)
 	bin := fakeBin(t, "claude")
 	got := fakeExec(t)

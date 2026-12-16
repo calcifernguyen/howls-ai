@@ -10,6 +10,7 @@ import (
 )
 
 func TestAgyAddLinksHomeAndSharedGemini(t *testing.T) {
+	skipWindows(t)
 	h := tempHome(t)
 	g := filepath.Join(h, ".gemini")
 	os.MkdirAll(filepath.Join(g, "config"), 0o755)
@@ -47,6 +48,7 @@ func TestAgyAddLinksHomeAndSharedGemini(t *testing.T) {
 }
 
 func TestAgyListInsideFakeHomeUsesRealHome(t *testing.T) {
+	skipWindows(t)
 	h := tempHome(t)
 	os.MkdirAll(filepath.Join(h, ".gemini"), 0o755)
 	mustRun(t, "agy", "add", "w")

@@ -12,7 +12,6 @@ import (
 	"io"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -204,18 +203,15 @@ func (c claude) addAPI(acct string, in io.Reader, out io.Writer) error {
 	r := bufio.NewReader(in)
 	fmt.Fprint(out, "API key: ")
 	tty := false
-	if f, ok := in.(*os.File); ok {
+	f, isFile := in.(*os.File)
+	if isFile {
 		if fi, err := f.Stat(); err == nil && fi.Mode()&os.ModeCharDevice != 0 {
-			stty := exec.Command("stty", "-echo")
-			stty.Stdin = f // stty đọc terminal từ stdin
-			tty = stty.Run() == nil
+			tty = setEcho(f, false)
 		}
 	}
 	key, _ := r.ReadString('\n')
 	if tty {
-		stty := exec.Command("stty", "echo")
-		stty.Stdin = in.(*os.File)
-		stty.Run()
+		setEcho(f, true)
 		fmt.Fprintln(out)
 	}
 	if key = strings.TrimSpace(key); key == "" {
@@ -334,8 +330,11 @@ func claudeAccess(raw []byte) (string, int64, error) {
 			ExpiresAt   int64  `json:"expiresAt"`
 		} `json:"claudeAiOauth"`
 	}
-	if err := json.Unmarshal(raw, &cred); err != nil || cred.ClaudeAiOauth.AccessToken == "" {
+	if err := json.Unmarshal(raw, &cred); err != nil {
 		return "", 0, fmt.Errorf("credential không đọc được")
+	}
+	if cred.ClaudeAiOauth.AccessToken == "" { // claude xoá token khi logout / hết phiên
+		return "", 0, fmt.Errorf("đã logout, chạy claude để login lại")
 	}
 	return cred.ClaudeAiOauth.AccessToken, cred.ClaudeAiOauth.ExpiresAt, nil
 }

@@ -26,9 +26,13 @@ func credFile(service string) (string, error) {
 	return "", fmt.Errorf("không có file credential cho %q", service)
 }
 
-var keychain = func(service, _ string) ([]byte, error) {
+// keychain: service của claude => file credential; service khác (agy: "gemini") => keyring hệ điều hành.
+var keychain = func(service, account string) ([]byte, error) {
 	p, err := credFile(service)
 	if err != nil {
+		if b, kerr := osKeyring(service, account); kerr == nil {
+			return b, nil
+		}
 		return nil, err
 	}
 	return os.ReadFile(p)

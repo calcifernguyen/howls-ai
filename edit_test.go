@@ -81,7 +81,7 @@ func TestGptConfigSetGuardsAgainstBadWrites(t *testing.T) {
 	if !isSymlink(link) {
 		t.Error("symlink phải giữ nguyên")
 	}
-	if fi, _ := os.Stat(real); fi.Mode().Perm() != 0o640 {
+	if fi, _ := os.Stat(real); !modeOK(fi, 0o640) {
 		t.Errorf("mode = %v", fi.Mode())
 	}
 	if baks, _ := filepath.Glob(real + ".howl-bak-*"); len(baks) != 1 {
@@ -134,7 +134,7 @@ func TestClaudeOverlayNeverShowsSecrets(t *testing.T) {
 	if !strings.Contains(string(raw), `"ANTHROPIC_AUTH_TOKEN": "sk-secret"`) || !strings.Contains(string(raw), `"model": "opus"`) {
 		t.Errorf("placeholder phải giữ key cũ: %s", raw)
 	}
-	if fi, _ := os.Stat(f); fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Stat(f); !modeOK(fi, 0o600) {
 		t.Errorf("mode = %v", fi.Mode())
 	}
 	mustRunIn(t, `{"env":{"ANTHROPIC_AUTH_TOKEN":"sk-new"}}`, "claude", "overlay", "set", "x")

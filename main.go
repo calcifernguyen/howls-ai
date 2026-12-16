@@ -22,8 +22,10 @@ const usage = `howl — account switcher cho claude, gpt (codex), agy, muse
   howl claude add-api <name>        như add, loại API account: nhập key (ẩn) + base URL, lưu overlay 0600
   howl <provider> list              liệt kê account (* = đang active)
   howl <provider> env <name>        in lệnh export, dùng: eval "$(howl <provider> env <name>)"
-  howl <provider> alias [name]      in alias zsh gợi ý (kèm flags), dùng: eval "$(howl <provider> alias)"
-  howl <provider> alias add <alias> <name>   tạo alias tuỳ ý cho account vào ~/.config/howl/aliases.zsh (tự source từ ~/.zshrc)
+                                    PowerShell: howl <provider> env <name> | Invoke-Expression
+  howl <provider> alias [name]      in alias gợi ý (kèm flags), dùng: eval "$(howl <provider> alias)"
+                                    PowerShell: howl <provider> alias | Out-String | Invoke-Expression
+  howl <provider> alias add <alias> <name>   tạo alias tuỳ ý cho account vào ~/.config/howl/aliases.zsh|.ps1 (tự nạp từ rc / $PROFILE)
   howl <provider> alias rm <alias>           xoá alias đã tạo
   howl <provider> quota [name]      quota từng window + giờ reset (không name = mọi account)
   howl <provider> status            JSON account + default + flags + quota + capabilities (cho dashboard)
@@ -277,12 +279,13 @@ func cmdEnv(p provider, name string, out io.Writer) error {
 	if err := resolve(p, name); err != nil {
 		return err
 	}
-	var unset, exports []string
+	var unset []string
+	var exports [][2]string
 	set := map[string]bool{}
 	for _, kv := range p.vars(name) {
 		k, v, _ := strings.Cut(kv, "=")
 		set[k] = true
-		exports = append(exports, fmt.Sprintf("%s=%q", k, v))
+		exports = append(exports, [2]string{k, v})
 	}
 	for _, d := range p.drop() {
 		if !strings.HasSuffix(d, "_") {
@@ -303,19 +306,15 @@ func cmdEnv(p provider, name string, out io.Writer) error {
 	if len(exports) == 0 && len(unset) == 0 {
 		return nil // `export` trần sẽ in mọi biến khi eval
 	}
-	line := "export " + strings.Join(exports, " ")
-	if len(unset) > 0 {
-		line = "unset " + strings.Join(unset, " ") + "; " + line
-	}
-	fmt.Fprintln(out, line)
+	fmt.Fprintln(out, envLine(exports, unset))
 	return nil
 }
 
 func aliasLine(p provider, name, flags string) string {
 	if name == "main" { // alias chính chạy default account
-		return strings.TrimSpace(fmt.Sprintf("alias %s='howl %s %s", p.bin(), p.name(), flags)) + "'"
+		return aliasDef(p.bin(), strings.TrimSpace("howl "+p.name()+" "+flags))
 	}
-	return strings.TrimSpace(fmt.Sprintf("alias %s-%s='howl %s %s %s", p.bin(), name, p.name(), name, flags)) + "'"
+	return aliasDef(p.bin()+"-"+name, strings.TrimSpace(fmt.Sprintf("howl %s %s %s", p.name(), name, flags)))
 }
 
 func cmdAlias(p provider, names []string, out io.Writer) error {

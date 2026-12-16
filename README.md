@@ -31,7 +31,22 @@ go build -o ~/.local/bin/howl .
 app/build.sh                       # cài ~/Applications/Howl's AI.app, ký ad-hoc
 ```
 
-CLI chạy được trên Linux và Windows: `GOOS=linux GOARCH=amd64 go build` hoặc `GOOS=windows GOARCH=amd64 go build`. Ngoài macOS, credential của claude nằm ở `<thư mục account>/.credentials.json` thay cho keychain. Trên Windows, `agy` chỉ có account `main` và `howl` không tự thêm alias cho PowerShell.
+### Linux và Windows
+
+CLI chạy được trên Linux và Windows; app Howl's AI vẫn chỉ có bản macOS. Có thể build ngay trên máy đó hoặc cross-compile từ máy Mac:
+
+```sh
+GOOS=linux GOARCH=amd64 go build -o howl .
+GOOS=windows GOARCH=amd64 go build -o howl.exe .
+```
+
+Một số điểm khác so với macOS:
+
+- Credential của claude nằm ở `<thư mục account>/.credentials.json` thay cho keychain; token refresh xong được ghi lại vào file này.
+- Trên Windows, `env` và `alias` in cú pháp PowerShell. Dùng `howl claude env work | Invoke-Expression` để chuyển shell hiện tại sang account, còn `alias add` ghi function vào `~/.config/howl/aliases.ps1` và thêm dòng nạp file đó vào `$PROFILE` của Windows PowerShell và pwsh (nếu có).
+- Trên Linux, `alias add` thêm dòng nạp alias vào `~/.bashrc` khi `$SHELL` là bash, còn lại vào `~/.zshrc`.
+- Trên Windows, `agy` chỉ có account `main`: agy lưu token trong Credential Manager, không đi theo HOME nên không tách account được. `howl agy quota` đọc token đó, nhưng chỉ đọc được trong phiên đăng nhập trực tiếp, không đọc được qua SSH.
+- Windows không có quyền file kiểu Unix nên các file nhạy cảm không được giới hạn `0600` như trên macOS và Linux.
 
 ## Cách dùng
 

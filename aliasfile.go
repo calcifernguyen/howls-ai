@@ -1,7 +1,7 @@
 package main
 
 // aliasfile: alias tên tuỳ ý cho account (vd claude-w), lưu trong config howl,
-// sinh ra ~/.config/howl/aliases.zsh; ~/.zshrc source file này (howl tự thêm 1 dòng lần đầu).
+// sinh ra ~/.config/howl/aliases.zsh (Windows: aliases.ps1); rc file của shell nạp file này (howl tự thêm 1 dòng lần đầu).
 
 import (
 	"fmt"
@@ -22,11 +22,7 @@ type aliasTarget struct {
 // aliasRe: tên alias đi vào file được source nên chỉ cho chữ, số, _ . -
 var aliasRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
 
-func aliasesFile() string { return filepath.Join(home(), ".config", "howl", "aliases.zsh") }
-
-const sourceLine = `[ -f ~/.config/howl/aliases.zsh ] && source ~/.config/howl/aliases.zsh # howl`
-
-// writeAliases: sinh lại aliases.zsh từ config (flags hiện tại của provider).
+// writeAliases: sinh lại file alias từ config (flags hiện tại của provider).
 func writeAliases(c config) error {
 	names := make([]string, 0, len(c.Aliases))
 	for n := range c.Aliases {
@@ -42,20 +38,31 @@ func writeAliases(c config) error {
 			continue
 		}
 		line := strings.TrimSpace(fmt.Sprintf("howl %s %s %s", p.name(), t.Account, c.flags(p)))
-		fmt.Fprintf(&b, "alias %s='%s'\n", n, line)
+		b.WriteString(aliasDef(n, line) + "\n")
 	}
 	return writeAtomic(aliasesFile(), []byte(b.String()), 0o644)
 }
 
-// ensureSourced: thêm dòng source vào ~/.zshrc nếu chưa có (không sửa gì khác).
+// ensureSourced: thêm dòng nạp file alias vào rc file của shell nếu chưa có (không sửa gì khác).
 func ensureSourced(out io.Writer) error {
-	rc := filepath.Join(home(), ".zshrc")
+	for _, rc := range rcFiles() {
+		if err := appendSource(rc, out); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func appendSource(rc string, out io.Writer) error {
 	b, err := os.ReadFile(rc)
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	if strings.Contains(string(b), "howl/aliases.zsh") {
+	if strings.Contains(string(b), filepath.Base(aliasesFile())) {
 		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(rc), 0o755); err != nil { // $PROFILE: thư mục có thể chưa có
+		return err
 	}
 	f, err := os.OpenFile(rc, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
@@ -66,10 +73,10 @@ func ensureSourced(out io.Writer) error {
 	if len(b) > 0 && !strings.HasSuffix(string(b), "\n") {
 		pre = "\n"
 	}
-	if _, err := f.WriteString(pre + sourceLine + "\n"); err != nil {
+	if _, err := f.WriteString(pre + sourceLine() + "\n"); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "đã thêm vào %s: %s\n", rc, sourceLine)
+	fmt.Fprintf(out, "đã thêm vào %s: %s\n", rc, sourceLine())
 	return nil
 }
 
@@ -119,7 +126,11 @@ func cmdAliasEdit(p provider, args []string, out io.Writer) error {
 		if err := ensureSourced(out); err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "alias %s => howl %s %s (mở shell mới hoặc: source %s)\n", name, p.name(), args[2], aliasesFile())
+		load := "source"
+		if powershell {
+			load = "."
+		}
+		fmt.Fprintf(out, "alias %s => howl %s %s (mở shell mới hoặc: %s %s)\n", name, p.name(), args[2], load, aliasesFile())
 	}
 	return nil
 }

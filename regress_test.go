@@ -107,7 +107,7 @@ func TestClaudeMemSyncKeepsSymlinkAndMode(t *testing.T) {
 	mustRun(t, "claude", "main")
 	b, _ := os.ReadFile(real)
 	fi, _ := os.Stat(real)
-	if !isSymlink(link) || !strings.Contains(string(b), "CLAUDE_MEM_CLAUDE_CONFIG_DIR") || fi.Mode().Perm() != 0o644 {
+	if !isSymlink(link) || !strings.Contains(string(b), "CLAUDE_MEM_CLAUDE_CONFIG_DIR") || !modeOK(fi, 0o644) {
 		t.Errorf("link=%v mode=%v content=%s", isSymlink(link), fi.Mode(), b)
 	}
 }

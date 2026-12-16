@@ -83,7 +83,7 @@ func TestGptTokenRefreshesAndWritesAuthJSON(t *testing.T) {
 	if s := string(b); !strings.Contains(s, `"refresh_token": "new-rt"`) || !strings.Contains(s, `"auth_mode": "chatgpt"`) || !strings.Contains(s, "last_refresh") {
 		t.Errorf("auth.json = %s", s)
 	}
-	if fi, _ := os.Stat(f); fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Stat(f); !modeOK(fi, 0o600) {
 		t.Errorf("mode = %v", fi.Mode())
 	}
 	(gpt{}).token("main")
@@ -108,6 +108,7 @@ func TestRefreshFailureKeepsCredential(t *testing.T) {
 }
 
 func TestAgyRefreshTriesClientPairsAndSavesWorkingOne(t *testing.T) {
+	skipWindows(t)
 	tempHome(t)
 	t.Setenv("HOWL_AGY_OAUTH_CLIENT_ID", "")
 	t.Setenv("HOWL_AGY_OAUTH_CLIENT_SECRET", "")

@@ -13,7 +13,11 @@ func TestExecvePropagatesExitCode(t *testing.T) {
 		execve(os.Getenv("ComSpec"), []string{"cmd", "/c", "exit 7"}, os.Environ())
 		os.Exit(0)
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=TestExecvePropagatesExitCode")
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(self, "-test.run=TestExecvePropagatesExitCode")
 	cmd.Env = append(os.Environ(), "HOWL_TEST_EXECVE=1")
 	var ee *exec.ExitError
 	if err := cmd.Run(); !errors.As(err, &ee) || ee.ExitCode() != 7 {

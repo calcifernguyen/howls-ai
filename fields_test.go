@@ -61,7 +61,7 @@ func TestConfigPutTOMLKeepsTablesAndComments(t *testing.T) {
 	if b, _ := os.ReadFile(f); strings.Contains(string(b), "approval_policy") {
 		t.Errorf("xoá key: %s", b)
 	}
-	if fi, _ := os.Stat(f); fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Stat(f); !modeOK(fi, 0o600) {
 		t.Errorf("mode = %v", fi.Mode())
 	}
 }
@@ -77,7 +77,7 @@ func TestAliasAddRmWritesFileAndSourcesOnce(t *testing.T) {
 	if !strings.Contains(string(b), "alias claude-w='howl claude work --dangerously-skip-permissions'\n") {
 		t.Errorf("aliases.zsh = %s", b)
 	}
-	if r, _ := os.ReadFile(rc); strings.Count(string(r), sourceLine) != 1 || !strings.HasPrefix(string(r), "alias vi='nvim'\n[ -f") {
+	if r, _ := os.ReadFile(rc); strings.Count(string(r), sourceLine()) != 1 || !strings.HasPrefix(string(r), "alias vi='nvim'\n[ -f") {
 		t.Errorf("zshrc = %s", r)
 	}
 	mustRun(t, "claude", "flags", "-c")

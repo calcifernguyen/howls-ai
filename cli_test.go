@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -22,11 +24,27 @@ func tempHome(t *testing.T) string {
 	h := t.TempDir()
 	t.Setenv("HOME", h)
 	t.Setenv("USERPROFILE", h) // Windows: UserHomeDir đọc biến này, không đọc HOME
+	t.Setenv("SHELL", "/bin/zsh")
+	old := powershell
+	powershell = false // test mặc định cú pháp zsh; test PowerShell tự bật
+	t.Cleanup(func() { powershell = old })
 	for _, k := range []string{"CODEX_HOME", "CODEX_ACCOUNT", "CLAUDE_CONFIG_DIR", "CLAUDE_ACCOUNT", "AGY_ACCOUNT", "NO_COLOR"} {
 		t.Setenv(k, "")
 		os.Unsetenv(k)
 	}
 	return h
+}
+
+// modeOK: Windows không có quyền Unix nên không kiểm tra mode.
+func modeOK(fi os.FileInfo, want os.FileMode) bool {
+	return runtime.GOOS == "windows" || fi.Mode().Perm() == want
+}
+
+// skipWindows: test dựa vào script #!/bin/sh, PATH phân cách ":" hoặc HOME giả của agy.
+func skipWindows(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("chỉ chạy trên Unix")
+	}
 }
 
 func mustRun(t *testing.T, args ...string) string {
@@ -133,7 +151,7 @@ func setupGpt(t *testing.T) string {
 
 func TestGptEnvPrintsExports(t *testing.T) {
 	h := setupGpt(t)
-	want := `export CODEX_HOME="` + filepath.Join(h, ".codex-work") + `" CODEX_ACCOUNT="work"` + "\n"
+	want := `export CODEX_HOME=` + strconv.Quote(filepath.Join(h, ".codex-work")) + ` CODEX_ACCOUNT="work"` + "\n"
 	if got := mustRun(t, "gpt", "env", "work"); got != want {
 		t.Errorf("env = %q, want %q", got, want)
 	}
@@ -155,7 +173,7 @@ func TestDefaultAccountIsStoredInHowlConfig(t *testing.T) {
 		t.Errorf("sau khi set = %q", got)
 	}
 	fi, err := os.Stat(filepath.Join(h, ".config", "howl", "config.json"))
-	if err != nil || fi.Mode().Perm() != 0o600 {
+	if err != nil || !modeOK(fi, 0o600) {
 		t.Errorf("config.json: %v %v", fi, err)
 	}
 }
@@ -173,6 +191,7 @@ func TestGptAliasUsesDefaultFlags(t *testing.T) {
 }
 
 func TestGptRunExecsCodexWithAccountEnv(t *testing.T) {
+	skipWindows(t)
 	h := setupGpt(t)
 	got := fakeExec(t)
 	t.Setenv("CODEX_HOME", "/stale")
