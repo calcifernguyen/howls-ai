@@ -10,6 +10,14 @@ import (
 
 var httpClient = &http.Client{Timeout: 30 * time.Second}
 
+// httpError: response ngoài 2xx.
+type httpError struct {
+	code int
+	body string
+}
+
+func (e httpError) Error() string { return fmt.Sprintf("HTTP %d: %s", e.code, e.body) }
+
 // readBody: body của response 2xx, còn lại thành lỗi kèm body rút gọn.
 func readBody(resp *http.Response) ([]byte, error) {
 	defer resp.Body.Close()
@@ -18,7 +26,7 @@ func readBody(resp *http.Response) ([]byte, error) {
 		return nil, err
 	}
 	if resp.StatusCode/100 != 2 {
-		return nil, fmt.Errorf("HTTP %d: %.200s", resp.StatusCode, strings.Join(strings.Fields(string(b)), " "))
+		return nil, httpError{resp.StatusCode, fmt.Sprintf("%.200s", strings.Join(strings.Fields(string(b)), " "))}
 	}
 	return b, nil
 }

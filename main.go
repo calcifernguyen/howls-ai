@@ -20,6 +20,7 @@ const usage = `howl — account switcher cho claude, gpt (codex), agy, muse
   howl <provider> add <name>        tạo/đồng bộ account, symlink shared item từ main
   howl <provider> rm <name>         xoá account: thư mục vào ~/.Trash, dọn default/alias/claude-mem/keychain
   howl claude add-api <name>        như add, loại API account: nhập key (ẩn) + base URL, lưu overlay 0600
+         [--openrouter|--deepseek]  dùng mẫu: chỉ hỏi key, tự điền base URL và model; quota hiện số dư
   howl <provider> list              liệt kê account (* = đang active)
   howl <provider> env <name>        in lệnh export, dùng: eval "$(howl <provider> env <name>)"
                                     PowerShell: howl <provider> env <name> | Invoke-Expression
@@ -101,13 +102,20 @@ func dispatch(args []string, in io.Reader, out io.Writer) error {
 		return cmdRm(p, args[1], out)
 	case "add-api":
 		c, ok := p.(claude)
-		if !ok || len(args) != 2 {
-			return fmt.Errorf("usage: howl claude add-api <name>")
+		if !ok {
+			return fmt.Errorf("add-api chỉ có ở claude")
 		}
-		if err := cmdAdd(p, args[1], out); err != nil {
+		name, pre, err := parseAddAPI(args[1:])
+		if err != nil {
 			return err
 		}
-		return c.addAPI(args[1], in, out)
+		if email := c.email(name); validName(name) && !isAPI(c.dir(name)) && email != notLoggedIn {
+			return fmt.Errorf("%q đang đăng nhập bằng %s, chọn tên khác cho API account", name, email)
+		}
+		if err := cmdAdd(p, name, out); err != nil {
+			return err
+		}
+		return c.addAPI(name, pre, in, out)
 	case "list", "ls":
 		return cmdList(p, out)
 	case "env":

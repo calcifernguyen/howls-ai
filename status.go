@@ -41,12 +41,18 @@ type capabilities struct {
 	API     bool `json:"api"`
 	Overlay bool `json:"overlay"`
 	Mem     bool `json:"mem"`
+	// APIPresets: mẫu mà add-api nhận dưới dạng cờ --<tên>.
+	APIPresets []string `json:"apiPresets,omitempty"`
 }
 
 func capsOf(p provider) capabilities {
 	_, isClaude := p.(claude)
 	_, isMuse := p.(muse)
-	return capabilities{Add: !isMuse, API: isClaude, Overlay: isClaude, Mem: isClaude}
+	c := capabilities{Add: !isMuse, API: isClaude, Overlay: isClaude, Mem: isClaude}
+	if isClaude {
+		c.APIPresets = presetNames()
+	}
+	return c
 }
 
 // cmdStatus: JSON cho dashboard. Quota mọi account lấy song song; lỗi từng account nằm trong account đó.

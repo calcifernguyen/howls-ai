@@ -5,6 +5,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -198,8 +199,8 @@ func isAPI(dir string) bool {
 	return env["ANTHROPIC_API_KEY"] != "" || env["ANTHROPIC_AUTH_TOKEN"] != ""
 }
 
-// addAPI: nhập key (ẩn nếu tty) + base URL tuỳ chọn, ghi vào overlay 0600, giữ key overlay khác.
-func (c claude) addAPI(acct string, in io.Reader, out io.Writer) error {
+// addAPI: nhập key (ẩn nếu tty) + base URL tuỳ chọn (có mẫu thì không hỏi), ghi vào overlay 0600, giữ key overlay khác.
+func (c claude) addAPI(acct string, pre *preset, in io.Reader, out io.Writer) error {
 	r := bufio.NewReader(in)
 	fmt.Fprint(out, "API key: ")
 	tty := false
@@ -217,9 +218,14 @@ func (c claude) addAPI(acct string, in io.Reader, out io.Writer) error {
 	if key = strings.TrimSpace(key); key == "" {
 		return fmt.Errorf("API key rỗng")
 	}
-	fmt.Fprint(out, "Base URL (Enter = Anthropic): ")
-	base, _ := r.ReadString('\n')
-	base = strings.TrimSpace(base)
+	var base string
+	if pre != nil {
+		base = pre.base
+	} else {
+		fmt.Fprint(out, "Base URL (Enter = Anthropic): ")
+		base, _ = r.ReadString('\n')
+		base = strings.TrimSpace(base)
+	}
 
 	dir := c.dir(acct)
 	m, err := readOverlay(dir)
@@ -230,15 +236,7 @@ func (c claude) addAPI(acct string, in io.Reader, out io.Writer) error {
 	if env == nil {
 		env = map[string]any{}
 	}
-	for _, k := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"} {
-		delete(env, k)
-	}
-	if base == "" {
-		env["ANTHROPIC_API_KEY"] = key
-	} else { // endpoint bên thứ 3 dùng Bearer token
-		env["ANTHROPIC_BASE_URL"] = base
-		env["ANTHROPIC_AUTH_TOKEN"] = key
-	}
+	setAPIEnv(env, key, base, pre)
 	m["env"] = env
 	if err := writeJSON(overlayFile(dir), m, 0o600, false); err != nil {
 		return err
@@ -247,10 +245,16 @@ func (c claude) addAPI(acct string, in io.Reader, out io.Writer) error {
 	return nil
 }
 
+const notLoggedIn = "(chưa login)"
+
 func (c claude) email(acct string) string {
 	dir := c.dir(acct)
 	if isAPI(dir) {
-		if u, err := url.Parse(overlayEnv(dir)["ANTHROPIC_BASE_URL"]); err == nil && u.Host != "" {
+		base := overlayEnv(dir)["ANTHROPIC_BASE_URL"]
+		if p := presetOf(base); p != nil {
+			return "(" + p.title + ")"
+		}
+		if u, err := url.Parse(base); err == nil && u.Host != "" {
 			return "(api " + u.Host + ")"
 		}
 		return "(api)"
@@ -269,7 +273,7 @@ func (c claude) email(acct string) string {
 		} `json:"oauthAccount"`
 	}
 	if err != nil || json.Unmarshal(b, &cfg) != nil || cfg.OauthAccount.EmailAddress == "" {
-		return "(chưa login)"
+		return notLoggedIn
 	}
 	return cfg.OauthAccount.EmailAddress
 }
@@ -344,6 +348,10 @@ func (c claude) quota(acct string) (quotaResult, error) {
 		return quotaResult{}, err
 	}
 	if isAPI(c.dir(acct)) {
+		env := overlayEnv(c.dir(acct))
+		if p := presetOf(env["ANTHROPIC_BASE_URL"]); p != nil {
+			return p.read(cmp.Or(env["ANTHROPIC_AUTH_TOKEN"], env["ANTHROPIC_API_KEY"]))
+		}
 		return quotaResult{Note: "api key: không có quota OAuth"}, nil
 	}
 	tok, err := c.token(acct)

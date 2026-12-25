@@ -61,6 +61,8 @@ eval "$(howl claude env work)"     # chuyển shell hiện tại sang account wo
 eval "$(howl claude alias)"        # tạo alias claude, claude-<name> kèm flags
 howl gpt flags "--full-auto"       # đặt flags gắn vào alias (chặn ký tự shell)
 howl claude add-api or             # API account: nhập key (ẩn) và base URL, lưu overlay hcc-settings.json (0600)
+howl claude add-api or --openrouter   # chỉ hỏi key; base URL và model tự điền theo tài liệu OpenRouter
+howl claude add-api ds --deepseek  # như trên với DeepSeek
 howl quota                         # quota mọi provider; howl <provider> quota [name] cho một provider
 howl agy status                    # JSON cho dashboard
 howl claude config get             # JSON {path, sha256, format, content} của settings.json
@@ -79,6 +81,16 @@ howl claude mem work               # ghim account claude-mem dùng để tóm t�
 <p align="center"><img src="docs/screenshots/cli-quota.png" width="560" alt="Output của howl quota"></p>
 
 Output text của `howl agy quota` (phần trăm còn lại theo group) và `howl gpt quota` (phần trăm đã dùng) giữ nguyên format của `hag` và `hcx`, vì `pm-orca/scripts/pane.sh` parse output này.
+
+### OpenRouter và DeepSeek
+
+`add-api` kèm `--openrouter` hoặc `--deepseek` tạo một API account chỉ từ tên và key. `howl` nhận ra hai bên này qua base URL trong overlay, nên `howl claude quota` và `howl claude status` hiện được số tiền còn lại.
+
+- OpenRouter hiện số dư, số đã tiêu hôm nay và tháng này theo giờ UTC. Key không được xem số dư thì chỉ hiện số đã tiêu. Key có hạn mức thì có thêm window `key`.
+- DeepSeek hiện số dư theo từng loại tiền. Mẫu đặt mọi cỡ model là `deepseek-flash`, vì nếu để trống thì Opus thành `deepseek-v4-pro`, giá cao hơn khoảng 3 đến 4 lần.
+- Chạy lại `add-api` với cùng một bên thì chỉ thay key, model bạn đã đổi trong overlay vẫn còn. Đổi sang bên khác thì các biến của mẫu cũ bị xóa.
+- `add-api` từ chối tên của tài khoản đang đăng nhập bằng gói thuê bao.
+- Key chỉ được gửi tới `openrouter.ai` hoặc `api.deepseek.com` qua HTTPS, khi base URL trùng khớp hoàn toàn tên máy chủ đó.
 
 ### Tự refresh token
 
