@@ -1,15 +1,10 @@
-<p align="center"><img src="docs/logo.png" width="120" alt="Howl's AI logo"></p>
+<p align="center"><img src="docs/logo.png" width="120" alt="Logo của howl"></p>
 
 # howls-ai — `howl`
 
-`howl` là một lệnh duy nhất để chạy nhiều account song song cho các CLI coding agent, xem quota và sửa config của chúng. Repo kèm app menu bar Howl's AI cho macOS.
+`howl` là một lệnh duy nhất để chạy nhiều account song song cho các CLI coding agent, xem quota và sửa config của chúng.
 
 `howl` thay cho ba lệnh cũ `hcc` (howls-claude), `hcx` (howls-codex) và `hag` (howls-agy). Thuật ngữ được định nghĩa trong [GLOSSARY.md](GLOSSARY.md), các quyết định thiết kế nằm trong [docs/adr](docs/adr).
-
-<p align="center">
-  <img src="docs/screenshots/dashboard.png" width="420" alt="Dashboard Howl's AI: quota theo provider và account">
-  <img src="docs/screenshots/popover.png" width="300" alt="Popover trên menu bar">
-</p>
 
 ## Provider hỗ trợ
 
@@ -24,16 +19,15 @@ Mỗi account khác symlink các shared item từ main (skill, plugin, lịch s�
 
 ## Cài đặt
 
-Cần Go để build CLI. App cần macOS 14 trở lên và Swift (Command Line Tools là đủ).
+Cần Go để build.
 
 ```sh
 go build -o ~/.local/bin/howl .
-app/build.sh                       # cài ~/Applications/Howl's AI.app, ký ad-hoc
 ```
 
 ### Linux và Windows
 
-CLI chạy được trên Linux và Windows; app Howl's AI vẫn chỉ có bản macOS. Có thể build ngay trên máy đó hoặc cross-compile từ máy Mac:
+`howl` chạy được trên Linux và Windows. Có thể build ngay trên máy đó hoặc cross-compile từ máy Mac:
 
 ```sh
 GOOS=linux GOARCH=amd64 go build -o howl .
@@ -94,28 +88,15 @@ Output text của `howl agy quota` (phần trăm còn lại theo group) và `how
 
 ### Tự refresh token
 
-Khi lấy quota, `howl` tự refresh token đã hết hạn. Việc này chạy cả ở CLI lẫn trong Howl's AI (5 phút một lần), chỉ khi token thực sự hết hạn, và có khoá file theo account ở `~/.config/howl/locks/`.
+Khi lấy quota, `howl` tự refresh token đã hết hạn. Việc này chạy cả ở CLI lẫn khi Howl Island đọc quota (5 phút một lần), chỉ khi token thực sự hết hạn, và có khoá file theo account ở `~/.config/howl/locks/`.
 
 - `claude`: refresh qua OAuth của Claude Code rồi ghi credential mới lại vào keychain. Refresh token xoay vòng, nên nếu không ghi lại thì claude sẽ bị logout.
 - `gpt`: refresh qua OAuth của codex rồi ghi lại `auth.json`, giữ nguyên mode và các field khác.
 - `agy`: OAuth client được lấy tự động từ binary agy. `howl` thử lần lượt các cặp client và lưu cặp đúng vào `agyOAuth` trong `~/.config/howl/config.json`. Biến môi trường `HOWL_AGY_OAUTH_CLIENT_ID` và `HOWL_AGY_OAUTH_CLIENT_SECRET` được ưu tiên nếu có. Token mới không cần ghi lại vì refresh token của Google không đổi.
 
-## Howl's AI
+## Giao diện
 
-Howl's AI là app macOS gồm một cửa sổ dashboard và một icon trên menu bar. App không tự đọc credential mà chỉ gọi `howl`, tìm ở `~/.local/bin`, `/opt/homebrew/bin` và `/usr/local/bin`.
-
-- **Dashboard** mở ra khi chạy app. Sau khi đóng, bấm icon trên Dock để mở lại.
-- **Menu bar** hiện phần trăm cao nhất trong các window của default account. Popover liệt kê mọi provider và account, refresh 5 phút một lần. Khi refresh lỗi, app giữ số cũ và ghi rõ "số cũ từ HH:mm".
-- **Màn quota** cho phép đặt default account, thêm account hoặc API account. Mỗi account có nút `+ alias` để tạo alias.
-- **Settings** hiện mỗi setting thành một toggle hoặc ô điền, kèm nút i giải thích. Raw config nằm trong mục "Nâng cao"; account claude có thêm phần overlay.
-
-<p align="center"><img src="docs/screenshots/settings.png" width="720" alt="Màn Settings của provider claude"></p>
-
-Để kiểm tra app mà không cần mở UI, chạy:
-
-```sh
-~/Applications/"Howl's AI.app"/Contents/MacOS/HowlDash --check
-```
+Repo này chỉ có lệnh `howl`. Trên macOS, tab Tài khoản của app [Howl Island](https://github.com/calcifernguyen/howl-island) hiện quota, quản lý account và sửa config bằng cách gọi `howl`. App menu bar Howl's AI trước đây đã được gỡ bỏ, lý do nằm trong [ADR 0004](docs/adr/0004-giao-dien-o-howl-island.md).
 
 ## Test
 

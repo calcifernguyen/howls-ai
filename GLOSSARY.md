@@ -40,4 +40,4 @@ _Avoid_: limit, bucket
 File cấu hình gốc của provider (settings.json, config.toml) mà howl cho phép sửa.
 
 **Dashboard**:
-App menu bar macOS hiển thị quota và chỉnh config, mọi thao tác đi qua lệnh `howl`.
+Tab Tài khoản của app Howl Island, nơi hiển thị quota và chỉnh config. Mọi thao tác đi qua lệnh `howl`.

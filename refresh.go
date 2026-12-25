@@ -27,7 +27,7 @@ const (
 	codexClientID  = "app_EMoamEEZ73f0CkXaXp7hrann"         // client OAuth của codex CLI
 )
 
-// withLock: khoá file theo account để CLI và HowlDash không refresh cùng lúc (refresh token chỉ dùng được 1 lần).
+// withLock: khoá file theo account để CLI và Howl Island không refresh cùng lúc (refresh token chỉ dùng được 1 lần).
 func withLock(name string, f func() error) error {
 	p := filepath.Join(home(), ".config", "howl", "locks", name+".lock")
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
