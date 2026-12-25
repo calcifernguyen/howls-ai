@@ -3,12 +3,14 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -157,5 +159,26 @@ func TestKeychainSetKeepsLargeValue(t *testing.T) {
 	v := []byte(`{"claudeAiOauth":{"accessToken":"` + strings.Repeat("x", 4300) + `"}}`)
 	if err := keychainSet(svc, acct, v); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestUpdateConfigKeepsConcurrentWrites(t *testing.T) {
+	tempHome(t)
+	var wg sync.WaitGroup
+	for i := range 40 {
+		wg.Go(func() {
+			if err := updateConfig(func(c *config) {
+				if c.Default == nil {
+					c.Default = map[string]string{}
+				}
+				c.Default[fmt.Sprint("k", i)] = "v"
+			}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if c, err := loadConfig(); err != nil || len(c.Default) != 40 {
+		t.Errorf("còn %d/40 lần ghi, err %v", len(c.Default), err)
 	}
 }

@@ -36,14 +36,17 @@ func loadConfig() (config, error) {
 	return c, err
 }
 
-// updateConfig: đọc, sửa, ghi atomic 0600.
+// updateConfig: đọc, sửa, ghi atomic 0600. Khoá cả ba bước: status chạy nền cũng ghi file này (OAuth client agy).
+// f không được gọi updateConfig (tự khoá mình).
 func updateConfig(f func(*config)) error {
-	c, err := loadConfig()
-	if err != nil {
-		return err
-	}
-	f(&c)
-	return writeJSON(configFile(), c, 0o600, false)
+	return withLock("config", func() error {
+		c, err := loadConfig()
+		if err != nil {
+			return err
+		}
+		f(&c)
+		return writeJSON(configFile(), c, 0o600, false)
+	})
 }
 
 // flags: cờ alias user đã đặt (kể cả rỗng), chưa đặt thì mặc định của provider.
