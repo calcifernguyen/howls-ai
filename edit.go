@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -143,6 +144,29 @@ func secretMaps(m map[string]any) []map[string]any {
 	return maps
 }
 
+// keyStaysHome: đổi ANTHROPIC_BASE_URL sang máy chủ khác thì phải nhập lại secret đang che, để key của bên này không gửi sang bên kia.
+func keyStaysHome(cur, next map[string]any) error {
+	was, _ := cur["env"].(map[string]any)
+	now, _ := next["env"].(map[string]any)
+	host := func(env map[string]any) string {
+		s, _ := env["ANTHROPIC_BASE_URL"].(string)
+		u, err := url.Parse(s)
+		if err != nil {
+			return s
+		}
+		return u.Scheme + "://" + u.Host
+	}
+	if host(was) == host(now) {
+		return nil
+	}
+	for k, v := range now {
+		if old, _ := was[k].(string); v == secretMask && old != "" {
+			return fmt.Errorf("đổi ANTHROPIC_BASE_URL sang máy chủ khác thì phải nhập lại %s, vì giá trị cũ là của bên kia", k)
+		}
+	}
+	return nil
+}
+
 // cmdOverlay: overlay claude; get che secret, set với giá trị che thì giữ secret cũ.
 func cmdOverlay(p provider, args []string, in io.Reader, out io.Writer) error {
 	if _, ok := p.(claude); !ok || len(args) != 2 || (args[0] != "get" && args[0] != "set") {
@@ -174,6 +198,9 @@ func cmdOverlay(p provider, args []string, in io.Reader, out io.Writer) error {
 	var m map[string]any
 	if err := json.NewDecoder(in).Decode(&m); err != nil || m == nil {
 		return fmt.Errorf("overlay phải là JSON object: %v", err)
+	}
+	if err := keyStaysHome(cur, m); err != nil {
+		return err
 	}
 	olds := secretMaps(cur)
 	for i, mm := range secretMaps(m) {

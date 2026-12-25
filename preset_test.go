@@ -236,3 +236,20 @@ func TestStatusReportsPresets(t *testing.T) {
 		t.Errorf("gpt = %q", got)
 	}
 }
+
+func TestOverlaySetNeverMovesKeyToAnotherHost(t *testing.T) {
+	h := setupClaude(t)
+	addAPIOK(t, "sk-or\n", "or", "--openrouter")
+	masked := mustRun(t, "claude", "overlay", "get", "or")
+	moved := strings.Replace(masked, "https://openrouter.ai/api", "https://api.deepseek.com/anthropic", 1)
+	if _, errs, code := runCLI(t, moved, "claude", "overlay", "set", "or"); code == 0 || !strings.Contains(errs, "ANTHROPIC_AUTH_TOKEN") {
+		t.Errorf("key cũ sang máy chủ khác phải bị từ chối: %d %q", code, errs)
+	}
+	sameEnv(t, presetEnv(t, h, "or"), openRouterEnv("sk-or"))
+
+	mustRunIn(t, strings.Replace(masked, "openrouter.ai/api", "openrouter.ai/api/v2", 1), "claude", "overlay", "set", "or") // cùng máy chủ
+	mustRunIn(t, strings.Replace(moved, `"ANTHROPIC_AUTH_TOKEN": "********"`, `"ANTHROPIC_AUTH_TOKEN": "sk-ds"`, 1), "claude", "overlay", "set", "or")
+	if got := presetEnv(t, h, "or")["ANTHROPIC_AUTH_TOKEN"]; got != "sk-ds" {
+		t.Errorf("key mới = %q", got)
+	}
+}
