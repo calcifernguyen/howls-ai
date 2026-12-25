@@ -79,6 +79,23 @@ func TestAddAPIAgainKeepsModels(t *testing.T) {
 	sameEnv(t, presetEnv(t, h, "ds"), want)
 }
 
+// Account trỏ sẵn tới bên đó từ base URL tự gõ: thêm cờ mẫu thì điền biến còn thiếu, giữ biến đã đặt.
+func TestAddAPIFillsMissingPresetEnv(t *testing.T) {
+	h := setupClaude(t)
+	addAPIOK(t, "k1\nhttps://api.deepseek.com/anthropic\n", "ds")
+	f := filepath.Join(h, ".claude-ds", "hcc-settings.json")
+	b, _ := os.ReadFile(f)
+	os.WriteFile(f, []byte(strings.Replace(string(b), `"env": {`, `"env": { "ANTHROPIC_MODEL": "deepseek-v4-pro",`, 1)), 0o600)
+	addAPIOK(t, "k2\n", "ds", "--deepseek")
+	want := deepSeekEnv("k2")
+	want["ANTHROPIC_MODEL"] = "deepseek-v4-pro"
+	sameEnv(t, presetEnv(t, h, "ds"), want)
+
+	addAPIOK(t, "k1\nhttps://openrouter.ai/api\n", "or")
+	addAPIOK(t, "k2\n", "or", "--openrouter")
+	sameEnv(t, presetEnv(t, h, "or"), openRouterEnv("k2"))
+}
+
 func TestAddAPISwitchClearsPreset(t *testing.T) {
 	h := setupClaude(t)
 	addAPIOK(t, "k1\n", "x", "--deepseek")

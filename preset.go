@@ -89,8 +89,8 @@ func parseAddAPI(args []string) (name string, p *preset, err error) {
 	return name, p, nil
 }
 
-// setAPIEnv: ghi key và base URL vào env của overlay. Cùng base URL thì chỉ thay key, để giữ model user đã đổi;
-// khác base URL thì bỏ mọi biến mà mẫu nào cũng có thể đã đặt rồi mới ghi biến mới.
+// setAPIEnv: ghi key và base URL vào env của overlay. Cùng base URL thì thay key và điền biến còn thiếu của mẫu,
+// giữ model user đã đổi; khác base URL thì bỏ mọi biến mà mẫu nào cũng có thể đã đặt rồi mới ghi biến mới.
 func setAPIEnv(env map[string]any, key, base string, p *preset) {
 	old, _ := env["ANTHROPIC_BASE_URL"].(string)
 	if old != base {
@@ -111,9 +111,11 @@ func setAPIEnv(env map[string]any, key, base string, p *preset) {
 	}
 	env["ANTHROPIC_BASE_URL"] = base // endpoint bên thứ 3 dùng Bearer token
 	env["ANTHROPIC_AUTH_TOKEN"] = key
-	if p != nil && old != base {
+	if p != nil {
 		for k, v := range p.env {
-			env[k] = v
+			if _, ok := env[k]; !ok {
+				env[k] = v
+			}
 		}
 	}
 }

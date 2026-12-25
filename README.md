@@ -88,7 +88,7 @@ Output text của `howl agy quota` (phần trăm còn lại theo group) và `how
 
 - OpenRouter hiện số dư, số đã tiêu hôm nay và tháng này theo giờ UTC. Key không được xem số dư thì chỉ hiện số đã tiêu. Key có hạn mức thì có thêm window `key`.
 - DeepSeek hiện số dư theo từng loại tiền. Mẫu đặt mọi cỡ model là `deepseek-flash`, vì nếu để trống thì Opus thành `deepseek-v4-pro`, giá cao hơn khoảng 3 đến 4 lần.
-- Chạy lại `add-api` với cùng một bên thì chỉ thay key, model bạn đã đổi trong overlay vẫn còn. Đổi sang bên khác thì các biến của mẫu cũ bị xóa.
+- Chạy lại `add-api` với cùng một bên thì `howl` thay key và giữ model bạn đã đổi trong overlay. Nếu lệnh có `--openrouter` hoặc `--deepseek`, `howl` điền thêm các biến còn thiếu của mẫu. Đổi sang bên khác thì các biến của mẫu cũ bị xóa.
 - `add-api` từ chối tên của tài khoản đang đăng nhập bằng gói thuê bao.
 - Key chỉ được gửi tới `openrouter.ai` hoặc `api.deepseek.com` qua HTTPS, khi base URL trùng khớp hoàn toàn tên máy chủ đó.
 
