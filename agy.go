@@ -6,18 +6,20 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -235,10 +237,61 @@ func cloudcode(method, tok string, body any) ([]byte, error) {
 	return out, nil
 }
 
+// canAskUsage: `agy -p "/usage"` có từ 1.1.11. Bản cũ hơn gửi "/usage" cho model như một câu hỏi, tốn quota.
+func canAskUsage(bin string) bool {
+	out, err := exec.Command(bin, "--version").Output()
+	var v [3]int
+	if n, _ := fmt.Sscanf(string(out), "%d.%d.%d", &v[0], &v[1], &v[2]); err != nil || n != 3 {
+		return false
+	}
+	return slices.Compare(v[:], []int{1, 1, 11}) >= 0
+}
+
+// usage: hỏi chính agy, vì Google từ chối cho client khác đọc quota của một số tài khoản.
+// Lệnh này không gọi model và không tạo hội thoại. Mỗi dòng: nhóm, tên hạn mức, % còn lại hoặc "disabled", giờ đặt lại (UTC).
+func (a agy) usage(bin, acct string) (quotaResult, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "-p", "/usage")
+	cmd.Env = childEnv(a, acct, os.Environ())
+	cmd.Dir = os.TempDir()
+	cmd.WaitDelay = time.Second
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return quotaResult{}, fmt.Errorf("agy /usage: %w %.200s", err, strings.TrimSpace(stderr.String()))
+	}
+	var r quotaResult
+	for l := range strings.Lines(string(out)) {
+		f := strings.Split(strings.TrimRight(l, "\r\n"), "\t")
+		if len(f) != 4 {
+			continue
+		}
+		left, err := strconv.ParseFloat(strings.TrimSuffix(f[2], "%"), 64)
+		if err != nil { // "disabled": hạn mức không áp dụng
+			continue
+		}
+		label := strings.TrimSuffix(f[1], " Limit Remaining")
+		if s, ok := map[string]string{"Weekly": "weekly", "Five Hour": "5h"}[label]; ok {
+			label = s
+		}
+		reset, _ := time.Parse(time.RFC3339, f[3])
+		r.Windows = append(r.Windows, window{Group: f[0], Label: label, Used: 100 - left, ResetsAt: reset})
+	}
+	if r.Windows == nil {
+		return r, fmt.Errorf("agy /usage trả dữ liệu lạ: %.100q", out)
+	}
+	return r, nil
+}
+
 func (a agy) quota(acct string) (quotaResult, error) {
-	t, err := a.readToken(acct)
+	t, err := a.readToken(acct) // chưa login thì dừng ở đây, để agy không mở trang đăng nhập
 	if err != nil {
 		return quotaResult{}, err
+	}
+	if bin, err := exec.LookPath("agy"); err == nil && canAskUsage(bin) {
+		return a.usage(bin, acct)
 	}
 	tok, err := a.accessToken(t)
 	if err != nil {
@@ -261,19 +314,10 @@ func (a agy) quota(acct string) (quotaResult, error) {
 	body := map[string]string{"project": project}
 	summary, err := cloudcode("retrieveUserQuotaSummary", tok, body)
 	if err != nil {
-		return quotaResult{}, agyQuotaError(err, project)
+		return quotaResult{}, err
 	}
 	models, _ := cloudcode("fetchAvailableModels", tok, body) // lỗi thì bỏ qua Gemini, vẫn có Claude/GPT
 	return parseAgyQuota(summary, models)
-}
-
-// agyQuotaError: Google không cấp project rồi trả 403 khi tài khoản chỉ được dùng qua chính agy.
-func agyQuotaError(err error, project string) error {
-	var he httpError
-	if project == "" && errors.As(err, &he) && he.code == 403 {
-		return errors.New("Google không cho howl đọc quota của tài khoản này, gõ /usage trong agy để xem")
-	}
-	return err
 }
 
 // parseAgyQuota: retrieveUserQuotaSummary (group Claude/GPT) + fetchAvailableModels (quota Gemini, chỉ có ở đây).

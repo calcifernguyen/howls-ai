@@ -93,7 +93,7 @@ Khi lấy quota, `howl` tự refresh token đã hết hạn. Việc này chạy 
 - `claude`: refresh qua OAuth của Claude Code rồi ghi credential mới lại vào keychain. Refresh token xoay vòng, nên nếu không ghi lại thì claude sẽ bị logout.
 - `gpt`: refresh qua OAuth của codex rồi ghi lại `auth.json`, giữ nguyên mode và các field khác.
 - `agy`: OAuth client được lấy tự động từ binary agy. `howl` thử lần lượt các cặp client và lưu cặp đúng vào `agyOAuth` trong `~/.config/howl/config.json`. Biến môi trường `HOWL_AGY_OAUTH_CLIENT_ID` và `HOWL_AGY_OAUTH_CLIENT_SECRET` được ưu tiên nếu có. Token mới không cần ghi lại vì refresh token của Google không đổi.
-  Với account `main`, `howl` ưu tiên token trong mục keychain `antigravity-unified` mà agy mới dùng, sau đó mới tới token file và mục `antigravity` của agy cũ. Google từ chối cho `howl` đọc quota của một số tài khoản. Khi đó `howl` báo lỗi, và bạn gõ `/usage` trong agy để xem.
+  Với account `main`, `howl` ưu tiên token trong mục keychain `antigravity-unified` mà agy mới dùng, sau đó mới tới token file và mục `antigravity` của agy cũ. Từ agy 1.1.11, `howl` lấy quota bằng lệnh `agy -p "/usage"`, vì Google từ chối cho `howl` tự đọc quota của một số tài khoản. Lệnh này không gọi model nên không tốn quota. Phần token và OAuth client chỉ còn dùng cho agy cũ hơn.
 
 ## Giao diện
 

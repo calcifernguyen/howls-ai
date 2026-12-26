@@ -3,9 +3,9 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -153,14 +153,47 @@ func TestAgyMainPrefersUnifiedKeychainToken(t *testing.T) {
 	check("main", "legacy")
 }
 
-func TestAgyQuotaErrorExplainsRejectedAccount(t *testing.T) {
-	denied := fmt.Errorf("retrieveUserQuotaSummary: %w", httpError{403, "{…}"})
-	if got := agyQuotaError(denied, ""); !strings.Contains(got.Error(), "/usage") {
-		t.Errorf("403 không project: %v", got)
+func TestAgyQuotaAsksAgy(t *testing.T) {
+	skipWindows(t)
+	h := tempHome(t)
+	for _, d := range []string{h, filepath.Join(h, ".agy-w")} {
+		p := filepath.Join(d, agyTokenFile)
+		os.MkdirAll(filepath.Dir(p), 0o700)
+		os.WriteFile(p, []byte(`{"token":{"access_token":"a"}}`), 0o600)
 	}
-	for _, err := range []error{agyQuotaError(denied, "p"), agyQuotaError(httpError{500, "x"}, "")} {
-		if strings.Contains(err.Error(), "/usage") {
-			t.Errorf("lỗi khác phải giữ nguyên: %v", err)
-		}
+	old := keychain
+	keychain = func(_, _ string) ([]byte, error) { return nil, os.ErrNotExist }
+	defer func() { keychain = old }()
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	fake := func(version, usage string) {
+		os.WriteFile(filepath.Join(bin, "agy"), []byte("#!/bin/sh\n[ \"$1\" = --version ] && { echo "+version+"; exit; }\n[ \"$*\" = '-p /usage' ] || exit 9\n"+usage), 0o755)
+	}
+
+	fake("1.6.4", `echo "$HOME" > "$0.home"; printf 'Gemini Models\tWeekly Limit Remaining\t49%%\t2026-12-29T03:19:01Z\nGemini Models\tFive Hour Limit Remaining\t2%%\t\nClaude and GPT models\tFive Hour Limit Remaining\tdisabled\t\n'`)
+	r, err := (agy{}).quota("w")
+	want := []window{
+		{Group: "Gemini Models", Label: "weekly", Used: 51, ResetsAt: time.Date(2026, 12, 29, 3, 19, 1, 0, time.UTC)},
+		{Group: "Gemini Models", Label: "5h", Used: 98},
+	}
+	if err != nil || !slices.Equal(r.Windows, want) {
+		t.Errorf("windows = %+v, %v", r.Windows, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(bin, "agy.home")); strings.TrimSpace(string(b)) != filepath.Join(h, ".agy-w") {
+		t.Errorf("phải hỏi đúng account, HOME = %s", b)
+	}
+
+	fake("1.6.4", "echo hỏng >&2; exit 1")
+	if _, err := (agy{}).quota("main"); err == nil || !strings.Contains(err.Error(), "hỏng") {
+		t.Errorf("agy lỗi: %v", err)
+	}
+	fake("1.6.4", "echo Xin chào")
+	if _, err := (agy{}).quota("main"); err == nil {
+		t.Error("đầu ra lạ phải báo lỗi, không được coi là 0%")
+	}
+	// Bản cũ coi /usage là câu hỏi gửi cho model nên không được gọi.
+	fake("1.1.10", `touch "$0.called"`)
+	if canAskUsage(filepath.Join(bin, "agy")) || !func() bool { fake("1.1.11", ""); return canAskUsage(filepath.Join(bin, "agy")) }() {
+		t.Error("chỉ gọi /usage từ agy 1.1.11")
 	}
 }
