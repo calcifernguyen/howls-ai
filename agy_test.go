@@ -1,7 +1,9 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -113,5 +115,52 @@ func TestAgyExpiredTokenNeedsOAuthClient(t *testing.T) {
 	os.WriteFile(p, tok, 0o600)
 	if _, err := (agy{}).quota("w"); err == nil || !strings.Contains(err.Error(), "agyOAuth") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// agy mới lưu token đang dùng ở keychain "antigravity-unified"; token file và mục "antigravity" có thể còn của tài khoản cũ.
+func TestAgyMainPrefersUnifiedKeychainToken(t *testing.T) {
+	h := tempHome(t)
+	tok := func(s string) []byte { return []byte(`{"token":{"access_token":"` + s + `"}}`) }
+	items := map[string][]byte{
+		"antigravity-unified": []byte("go-keyring-base64:" + base64.StdEncoding.EncodeToString(tok("unified"))),
+		"antigravity":         tok("legacy"),
+	}
+	old := keychain
+	keychain = func(_, a string) ([]byte, error) {
+		if b, ok := items[a]; ok {
+			return b, nil
+		}
+		return nil, os.ErrNotExist
+	}
+	defer func() { keychain = old }()
+	for _, d := range []string{h, filepath.Join(h, ".agy-w")} {
+		p := filepath.Join(d, agyTokenFile)
+		os.MkdirAll(filepath.Dir(p), 0o700)
+		os.WriteFile(p, tok("file"), 0o600)
+	}
+	check := func(acct, want string) {
+		t.Helper()
+		if got, err := (agy{}).readToken(acct); err != nil || got.AccessToken != want {
+			t.Errorf("%s = %q, %v; want %q", acct, got.AccessToken, err, want)
+		}
+	}
+	check("main", "unified")
+	check("w", "file") // account phụ không được lấy token của main
+	delete(items, "antigravity-unified")
+	check("main", "file")
+	os.Remove(filepath.Join(h, agyTokenFile))
+	check("main", "legacy")
+}
+
+func TestAgyQuotaErrorExplainsRejectedAccount(t *testing.T) {
+	denied := fmt.Errorf("retrieveUserQuotaSummary: %w", httpError{403, "{…}"})
+	if got := agyQuotaError(denied, ""); !strings.Contains(got.Error(), "/usage") {
+		t.Errorf("403 không project: %v", got)
+	}
+	for _, err := range []error{agyQuotaError(denied, "p"), agyQuotaError(httpError{500, "x"}, "")} {
+		if strings.Contains(err.Error(), "/usage") {
+			t.Errorf("lỗi khác phải giữ nguyên: %v", err)
+		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -116,18 +117,19 @@ type agyToken struct {
 	Expiry       time.Time `json:"expiry"`
 }
 
-// readToken: token file của account; main không có file thì đọc keychain (go-keyring: "go-keyring-base64:<json>").
+// readToken: main thử keychain "antigravity-unified" (agy mới), token file, rồi keychain "antigravity" (agy cũ):
+// agy mới không cập nhật hai chỗ sau, nên token ở đó có thể của tài khoản đã thôi dùng. Account phụ chỉ có token file.
 func (a agy) readToken(acct string) (agyToken, error) {
-	b, err := os.ReadFile(filepath.Join(a.dir(acct), agyTokenFile))
+	var b []byte
+	err := os.ErrNotExist
+	if acct == "main" {
+		b, err = agyKeychain("antigravity-unified")
+	}
+	if err != nil {
+		b, err = os.ReadFile(filepath.Join(a.dir(acct), agyTokenFile))
+	}
 	if os.IsNotExist(err) && acct == "main" {
-		var out []byte
-		out, err = keychain("gemini", "antigravity")
-		s := strings.TrimSpace(string(out))
-		if raw, ok := strings.CutPrefix(s, "go-keyring-base64:"); ok && err == nil {
-			b, err = base64.StdEncoding.DecodeString(raw)
-		} else {
-			b = []byte(s)
-		}
+		b, err = agyKeychain("antigravity")
 	}
 	if err != nil {
 		return agyToken{}, fmt.Errorf("chưa login (%v)", err)
@@ -139,6 +141,19 @@ func (a agy) readToken(acct string) (agyToken, error) {
 		return agyToken{}, fmt.Errorf("token lỗi format: %w", err)
 	}
 	return f.Token, nil
+}
+
+// agyKeychain: giá trị mục keychain của agy, bỏ lớp mã hoá của go-keyring ("go-keyring-base64:<json>").
+func agyKeychain(account string) ([]byte, error) {
+	out, err := keychain("gemini", account)
+	if err != nil {
+		return nil, err
+	}
+	s := strings.TrimSpace(string(out))
+	if raw, ok := strings.CutPrefix(s, "go-keyring-base64:"); ok {
+		return base64.StdEncoding.DecodeString(raw)
+	}
+	return []byte(s), nil
 }
 
 // agyOAuthClients: cặp OAuth client có thể dùng: env, config howl, rồi mọi cặp tìm được trong binary agy.
@@ -246,10 +261,19 @@ func (a agy) quota(acct string) (quotaResult, error) {
 	body := map[string]string{"project": project}
 	summary, err := cloudcode("retrieveUserQuotaSummary", tok, body)
 	if err != nil {
-		return quotaResult{}, err
+		return quotaResult{}, agyQuotaError(err, project)
 	}
 	models, _ := cloudcode("fetchAvailableModels", tok, body) // lỗi thì bỏ qua Gemini, vẫn có Claude/GPT
 	return parseAgyQuota(summary, models)
+}
+
+// agyQuotaError: Google không cấp project rồi trả 403 khi tài khoản chỉ được dùng qua chính agy.
+func agyQuotaError(err error, project string) error {
+	var he httpError
+	if project == "" && errors.As(err, &he) && he.code == 403 {
+		return errors.New("Google không cho howl đọc quota của tài khoản này, gõ /usage trong agy để xem")
+	}
+	return err
 }
 
 // parseAgyQuota: retrieveUserQuotaSummary (group Claude/GPT) + fetchAvailableModels (quota Gemini, chỉ có ở đây).
