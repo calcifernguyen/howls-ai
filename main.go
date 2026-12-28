@@ -21,6 +21,7 @@ const usage = `howl — account switcher cho claude, gpt (codex), agy, muse
   howl <provider> rm <name>         xoá account: thư mục vào ~/.Trash, dọn default/alias/claude-mem/keychain
   howl claude add-api <name>        như add, loại API account: nhập key (ẩn) + base URL, lưu overlay 0600
          [--openrouter|--deepseek]  dùng mẫu: chỉ hỏi key, tự điền base URL và model; quota hiện số dư
+  howl gpt add-api <name>           như trên cho codex (API kiểu OpenAI Responses), lưu profile howl-api 0600
   howl <provider> list              liệt kê account (* = đang active)
   howl <provider> env <name>        in lệnh export, dùng: eval "$(howl <provider> env <name>)"
                                     PowerShell: howl <provider> env <name> | Invoke-Expression
@@ -101,15 +102,18 @@ func dispatch(args []string, in io.Reader, out io.Writer) error {
 		}
 		return cmdRm(p, args[1], out)
 	case "add-api":
-		c, ok := p.(claude)
+		c, ok := p.(apiProvider)
 		if !ok {
-			return fmt.Errorf("add-api chỉ có ở claude")
+			return fmt.Errorf("add-api chỉ có ở claude và gpt")
 		}
 		name, pre, err := parseAddAPI(args[1:])
+		if _, isGpt := p.(gpt); isGpt && (err != nil || pre != nil) { // mẫu chỉ dành cho claude
+			return fmt.Errorf("usage: howl gpt add-api <name>")
+		}
 		if err != nil {
 			return err
 		}
-		if email := c.email(name); validName(name) && !isAPI(c.dir(name)) && email != notLoggedIn {
+		if email := p.email(name); validName(name) && !c.isAPI(name) && email != notLoggedIn {
 			return fmt.Errorf("%q đang đăng nhập bằng %s, chọn tên khác cho API account", name, email)
 		}
 		if err := cmdAdd(p, name, out); err != nil {

@@ -199,8 +199,10 @@ func isAPI(dir string) bool {
 	return env["ANTHROPIC_API_KEY"] != "" || env["ANTHROPIC_AUTH_TOKEN"] != ""
 }
 
-// addAPI: nhập key (ẩn nếu tty) + base URL tuỳ chọn (có mẫu thì không hỏi), ghi vào overlay 0600, giữ key overlay khác.
-func (c claude) addAPI(acct string, pre *preset, in io.Reader, out io.Writer) error {
+func (c claude) isAPI(acct string) bool { return isAPI(c.dir(acct)) }
+
+// askKey: hỏi API key, ẩn khi gõ nếu là tty. Reader trả về để đọc tiếp các câu trả lời sau.
+func askKey(in io.Reader, out io.Writer) (string, *bufio.Reader, error) {
 	r := bufio.NewReader(in)
 	fmt.Fprint(out, "API key: ")
 	tty := false
@@ -216,7 +218,16 @@ func (c claude) addAPI(acct string, pre *preset, in io.Reader, out io.Writer) er
 		fmt.Fprintln(out)
 	}
 	if key = strings.TrimSpace(key); key == "" {
-		return fmt.Errorf("API key rỗng")
+		return "", nil, fmt.Errorf("API key rỗng")
+	}
+	return key, r, nil
+}
+
+// addAPI: nhập key (ẩn nếu tty) + base URL tuỳ chọn (có mẫu thì không hỏi), ghi vào overlay 0600, giữ key overlay khác.
+func (c claude) addAPI(acct string, pre *preset, in io.Reader, out io.Writer) error {
+	key, r, err := askKey(in, out)
+	if err != nil {
+		return err
 	}
 	var base string
 	if pre != nil {

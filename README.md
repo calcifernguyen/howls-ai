@@ -57,6 +57,7 @@ howl gpt flags "--full-auto"       # đặt flags gắn vào alias (chặn ký t
 howl claude add-api or             # API account: nhập key (ẩn) và base URL, lưu overlay hcc-settings.json (0600)
 howl claude add-api or --openrouter   # chỉ hỏi key; base URL và model tự điền theo tài liệu OpenRouter
 howl claude add-api ds --deepseek  # như trên với DeepSeek
+howl gpt add-api era               # API account cho codex: nhập key (ẩn) và base URL, lưu profile howl-api (0600)
 howl quota                         # quota mọi provider; howl <provider> quota [name] cho một provider
 howl agy status                    # JSON cho dashboard
 howl claude config get             # JSON {path, sha256, format, content} của settings.json
@@ -85,6 +86,15 @@ Output text của `howl agy quota` (phần trăm còn lại theo group) và `how
 - Chạy lại `add-api` với cùng một bên thì `howl` thay key và giữ model bạn đã đổi trong overlay. Nếu lệnh có `--openrouter` hoặc `--deepseek`, `howl` điền thêm các biến còn thiếu của mẫu. Đổi sang bên khác thì các biến của mẫu cũ bị xóa.
 - `add-api` từ chối tên của tài khoản đang đăng nhập bằng gói thuê bao.
 - Key chỉ được gửi tới `openrouter.ai` hoặc `api.deepseek.com` qua HTTPS, khi base URL trùng khớp hoàn toàn tên máy chủ đó.
+
+### API account cho codex
+
+`howl gpt add-api <name>` hỏi key và base URL, rồi lưu cả hai vào `~/.codex-<name>/howl-api.config.toml` với mode `0600`. Khi chạy `howl gpt <name>`, `howl` thêm `--profile howl-api` để codex dùng API đó. File `config.toml` vẫn dùng chung với `main` và không bị sửa.
+
+- Bên cung cấp phải có API kiểu OpenAI Responses (`/v1/responses`), vì codex không còn nhận chat completions.
+- Model lấy theo `config.toml` chung. Muốn đặt model riêng thì thêm dòng `model = "..."` vào đầu file profile; chạy lại `add-api` không làm mất dòng này.
+- `howl gpt env <name>` chỉ đặt `CODEX_HOME`, nên chạy thẳng `codex` sau đó phải tự thêm `--profile howl-api`.
+- Một số lệnh của codex như `login` và `app-server` không nhận `--profile` và sẽ báo lỗi.
 
 ### Tự refresh token
 

@@ -27,9 +27,9 @@ type providerStatus struct {
 	Accounts     []accountStatus   `json:"accounts"`
 }
 
-// accountType: subscription | api (chỉ claude có API account).
+// accountType: subscription | api.
 func accountType(p provider, acct string) string {
-	if c, ok := p.(claude); ok && isAPI(c.dir(acct)) {
+	if a, ok := p.(apiProvider); ok && a.isAPI(acct) {
 		return "api"
 	}
 	return "subscription"
@@ -45,6 +45,7 @@ type capabilities struct {
 	APIPresets []string `json:"apiPresets,omitempty"`
 }
 
+// API chỉ bật cho claude: form thêm khoá của Howl Island hiện chỉ có lựa chọn kiểu Anthropic.
 func capsOf(p provider) capabilities {
 	_, isClaude := p.(claude)
 	_, isMuse := p.(muse)

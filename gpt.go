@@ -29,7 +29,14 @@ func (gpt) defaultFlags() string {
 func (g gpt) vars(acct string) []string {
 	return []string{"CODEX_HOME=" + g.dir(acct), "CODEX_ACCOUNT=" + acct}
 }
-func (gpt) launch(_ string, args []string) ([]string, error) { return args, nil }
+
+// launch: API account chạy kèm profile riêng; lệnh codex không nhận --profile (login, app-server) thì codex tự báo lỗi.
+func (g gpt) launch(acct string, args []string) ([]string, error) {
+	if g.isAPI(acct) {
+		return append([]string{"--profile", gptProfile}, args...), nil
+	}
+	return args, nil
+}
 func (g gpt) dir(acct string) string {
 	return accountDir(g, filepath.Join(home(), ".codex"), acct)
 }
@@ -77,6 +84,9 @@ func jwtClaims(tok string, v any) error {
 }
 
 func (g gpt) email(acct string) string {
+	if g.isAPI(acct) {
+		return g.apiName(acct)
+	}
 	t, err := readCodexAuth(g.dir(acct))
 	var c struct {
 		Email string `json:"email"`
@@ -120,6 +130,9 @@ func (g gpt) token(acct string) (codexTokens, error) {
 }
 
 func (g gpt) quota(acct string) (quotaResult, error) {
+	if g.isAPI(acct) {
+		return quotaResult{Note: "api key: không có quota ChatGPT"}, nil
+	}
 	t, err := g.token(acct)
 	if err != nil {
 		return quotaResult{}, err

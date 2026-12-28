@@ -23,7 +23,7 @@ Account được chạy khi lệnh không nêu tên account. Chưa đặt thì l
 File hoặc thư mục của main mà mọi account khác dùng chung qua symlink (skill, plugin, lịch sử).
 
 **API account**:
-Account claude xác thực bằng API key hoặc token bên thứ ba thay vì đăng nhập subscription.
+Account claude hoặc gpt xác thực bằng API key hoặc token bên thứ ba thay vì đăng nhập subscription.
 _Avoid_: key account
 
 **Overlay**:

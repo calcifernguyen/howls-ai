@@ -27,6 +27,12 @@ type provider interface {
 	defaultFlags() string // cờ alias khi user chưa đặt
 }
 
+// apiProvider: provider có API account (key + base URL thay cho đăng nhập subscription).
+type apiProvider interface {
+	isAPI(acct string) bool
+	addAPI(acct string, pre *preset, in io.Reader, out io.Writer) error
+}
+
 // providerOrder: thứ tự hiển thị.
 var providerOrder = []string{"claude", "gpt", "agy", "muse"}
 
